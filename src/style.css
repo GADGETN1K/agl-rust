@@ -1,15 +1,20 @@
-@define-color window_bg #13131b;
-@define-color surface #1c1c27;
-@define-color control #272836;
-@define-color hover #353749;
-@define-color outline #3d4051;
-@define-color text #edf2f2;
-@define-color muted #b4c0c6;
-@define-color disabled #8c999f;
-@define-color accent #a5de55;
-@define-color accent_hover #b9ee71;
-@define-color accent_pressed #8bc443;
-@define-color accent_ink #172113;
+@define-color window_bg #111318;
+@define-color surface #1c1e26;
+@define-color control #252831;
+@define-color hover #30343e;
+@define-color outline #373b46;
+@define-color text #f6f7fa;
+@define-color muted #adb3bd;
+@define-color disabled #858c97;
+@define-color accent #54c521;
+@define-color accent_hover #78db49;
+@define-color accent_pressed #45ab19;
+@define-color accent_ink #102008;
+@define-color rodina_accent #f26a6c;
+@define-color rodina_hover #ff9294;
+@define-color rodina_pressed #df5558;
+@define-color rodina_ink #271013;
+@define-color badge #f2c65a;
 
 .app-shell {
   font-family: "Roboto", sans-serif;
@@ -90,7 +95,7 @@
 .app-shell headerbar windowcontrols button:hover { background: @hover; }
 
 .stage {
-  background: linear-gradient(90deg, @window_bg 1%, rgba(19, 19, 27, .93) 25%, rgba(19, 19, 27, .48) 52%, transparent 78%),
+  background: linear-gradient(90deg, @window_bg 1%, rgba(17, 19, 24, .93) 25%, rgba(17, 19, 24, .48) 52%, transparent 78%),
               linear-gradient(0deg, @window_bg 1%, transparent 44%);
   padding: 28px 32px;
 }
@@ -166,7 +171,7 @@
 .news-card overlay, .mod-thumbnail { border-radius: 8px; }
 .news-caption {
   color: @text;
-  background: linear-gradient(0deg, @window_bg, rgba(19, 19, 27, .82) 68%, transparent);
+  background: linear-gradient(0deg, @window_bg, rgba(17, 19, 24, .82) 68%, transparent);
   padding: 16px 9px 8px;
   font-weight: 700;
 }
@@ -389,4 +394,66 @@
 .server-row { padding: 6px 8px; }
 .server-row image { min-width: 24px; }
 .server-name { font-weight: 700; }
-.server-badge, .server-check { color: @accent; font-size: 11px; }
+.server-badge { color: @badge; font-size: 11px; }
+.server-check { color: @accent; }
+
+/* Родина uses its own accent with the same neutral surfaces. */
+.app-shell.rodina-theme .game-subtitle,
+.app-shell.rodina-theme .server-check,
+.main-shell.rodina-theme .launch-bar .play,
+.mods-shell.rodina-theme button.mod-action.suggested-action {
+  color: @rodina_accent;
+}
+.app-shell.rodina-theme .project-tabs button:checked,
+.main-shell.rodina-theme .launch-bar .play {
+  box-shadow: inset 0 -2px @rodina_accent;
+}
+.main-shell.rodina-theme .launch-bar .play:hover,
+.main-shell.rodina-theme .launch-bar .play:focus-visible {
+  color: @rodina_hover;
+  box-shadow: inset 0 -3px @rodina_hover;
+}
+.main-shell.rodina-theme .launch-bar .play:disabled {
+  color: @disabled;
+  box-shadow: inset 0 -1px @outline;
+}
+.main-shell.rodina-theme .resource-actions button:hover label,
+.main-shell.rodina-theme .resource-actions button:focus-visible label,
+.main-shell.rodina-theme .launch-bar .connection button:hover {
+  color: @rodina_hover;
+}
+.main-shell.rodina-theme headerbar entry.nickname:focus-within,
+.main-shell.rodina-theme .launch-bar .connection button:hover {
+  box-shadow: inset 0 -1px @rodina_accent;
+}
+.main-shell.rodina-theme .news-card:hover { box-shadow: 0 2px 0 @rodina_accent; }
+.app-shell.rodina-theme .launch-bar progressbar progress { background: @rodina_accent; }
+.app-shell.rodina-theme .settings-navigation row:selected {
+  color: @rodina_accent;
+  box-shadow: inset 2px 0 @rodina_accent;
+}
+.app-shell.rodina-theme checkbutton check:checked {
+  background: @rodina_accent;
+  border-color: @rodina_accent;
+  color: @rodina_ink;
+}
+.app-shell.rodina-theme button.suggested-action:not(.mod-action):not(:disabled) {
+  background: @rodina_accent;
+  color: @rodina_ink;
+}
+.app-shell.rodina-theme button.suggested-action:not(.mod-action):hover:not(:disabled) {
+  background: @rodina_hover;
+}
+.app-shell.rodina-theme button.suggested-action:not(.mod-action):active:not(:disabled) {
+  background: @rodina_pressed;
+}
+.mods-shell.rodina-theme button.mod-action.suggested-action:hover {
+  color: @rodina_hover;
+  box-shadow: inset 0 -1px @rodina_hover;
+}
+.mods-shell.rodina-theme button.mod-action:disabled { color: @disabled; }
+.app-shell.rodina-theme button:focus-visible,
+.app-shell.rodina-theme entry:focus-visible,
+.app-shell.rodina-theme spinbutton:focus-within {
+  outline-color: @rodina_accent;
+}

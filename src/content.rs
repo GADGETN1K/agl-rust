@@ -235,6 +235,7 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
     content.add_css_class("mods-content");
     dialog.add_css_class("app-shell");
     dialog.add_css_class("mods-shell");
+    crate::set_project_theme(&dialog, project == "rodina");
     let header = crate::dialog_header(&dialog, "Закрыть модификации");
     dialog.set_titlebar(Some(&header));
     let status = gtk::Label::new(Some("Загрузка каталога…"));

@@ -555,6 +555,14 @@ fn official_art(project: &str) -> Option<[gtk::gdk::Texture; 2]> {
     Some([read_texture()?, read_texture()?])
 }
 
+fn set_project_theme(window: &impl IsA<gtk::Widget>, rodina: bool) {
+    if rodina {
+        window.add_css_class("rodina-theme");
+    } else {
+        window.remove_css_class("rodina-theme");
+    }
+}
+
 fn dialog_header(window: &gtk::Window, close_label: &str) -> gtk::HeaderBar {
     let header = gtk::HeaderBar::new();
     header.set_show_title_buttons(false);
@@ -858,8 +866,12 @@ fn build_ui(app: &gtk::Application) {
 
     let update_project = {
         let servers = servers.clone();
+        let window = window.downgrade();
         move |tab: &gtk::ToggleButton| {
             let is_rodina = tab.is_active();
+            if let Some(window) = window.upgrade() {
+                set_project_theme(&window, is_rodina);
+            }
             let project = if is_rodina { "rodina" } else { "arizona" };
             servers.set_visible_child_name(project);
             online.set_visible_child_name(project);
@@ -930,6 +942,13 @@ fn build_ui(app: &gtk::Application) {
         .default_height(445)
         .build();
     preferences.add_css_class("app-shell");
+    set_project_theme(&preferences, rodina.is_active());
+    let settings_theme = preferences.downgrade();
+    rodina.connect_toggled(move |tab| {
+        if let Some(preferences) = settings_theme.upgrade() {
+            set_project_theme(&preferences, tab.is_active());
+        }
+    });
     preferences.set_titlebar(Some(&dialog_header(&preferences, "Закрыть настройки")));
     settings_button.connect_clicked({
         let preferences = preferences.clone();
