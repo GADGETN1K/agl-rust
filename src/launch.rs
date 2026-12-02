@@ -36,6 +36,8 @@ pub struct Settings {
     pub mangohud: bool,
     pub disable_wayland: bool,
     pub fps_limit: u32,
+    pub games_root: String,
+    pub discord_bridge: bool,
     pub nickname: String,
     pub server: String,
     pub rodina_server: String,
@@ -155,7 +157,36 @@ impl Settings {
         }
     }
 
+    pub fn game_directory(&self, project: &str) -> PathBuf {
+        let root = Path::new(self.games_root.trim());
+        if root.is_absolute() {
+            root.join(project)
+        } else {
+            auto_game_directory(project)
+        }
+    }
+
+    pub fn installed_game(&self, project: &str) -> Option<PathBuf> {
+        installed_at(self.game_directory(project))
+    }
+
+    fn validate_games_root(&self) -> Result<()> {
+        let root = self.games_root.trim();
+        if root.is_empty() {
+            return Ok(());
+        }
+        let path = Path::new(root);
+        if !path.is_absolute() {
+            return Err("Укажи абсолютный путь к папке сборок.".into());
+        }
+        if !path.is_dir() {
+            return Err("Папка сборок недоступна. Проверь, подключён ли диск.".into());
+        }
+        Ok(())
+    }
+
     pub fn save(&self) -> Result<()> {
+        self.validate_games_root()?;
         let path = config_path();
         fs::create_dir_all(path.parent().unwrap())?;
         let temp = path.with_extension(format!("{}.tmp", std::process::id()));
@@ -166,13 +197,14 @@ impl Settings {
     }
 
     pub fn spawn(&self, install: bool, reset_wine: bool) -> Result<Child> {
+        self.validate_games_root()?;
         let project = if self.rodina { "rodina" } else { "arizona" };
         let flags = if self.rodina {
             &self.rodina_flags
         } else {
             &self.arizona_flags
         };
-        let directory = game_directory(project);
+        let directory = self.game_directory(project);
         if install {
             let variant = graphics_variant(flags);
             let mut command = Command::new("python3");
@@ -188,6 +220,10 @@ impl Settings {
             return spawn_logged(command, "Загрузка игровых файлов");
         }
         let mut command = winello_command()?;
+        command.env(
+            "ARIZONA_GUI_DISCORD_BRIDGE",
+            if self.discord_bridge { "1" } else { "0" },
+        );
         if reset_wine {
             command.env("ARIZONA_RESET_WINE", "1");
         }
@@ -467,6 +503,10 @@ impl GameExitLog {
 }
 
 pub fn game_directory(project: &str) -> PathBuf {
+    Settings::load().unwrap_or_default().game_directory(project)
+}
+
+fn auto_game_directory(project: &str) -> PathBuf {
     let path = winello_config_path();
     let config = fs::read_to_string(&path).unwrap_or_default();
     let value = |key| {
@@ -507,7 +547,10 @@ pub fn game_directory(project: &str) -> PathBuf {
 }
 
 pub fn installed_game(project: &str) -> Option<PathBuf> {
-    let directory = game_directory(project);
+    installed_at(game_directory(project))
+}
+
+fn installed_at(directory: PathBuf) -> Option<PathBuf> {
     let executable = ["enb.exe", "gta-sa.exe", "gtasa.exe", "gta_sa.exe"]
         .iter()
         .any(|name| directory.join(name).is_file());

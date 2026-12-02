@@ -696,6 +696,27 @@ do_gui_play() {
     do_run
 }
 
+# System Wine can use a locally installed PE bridge. Proton CachyOS starts its own bridge.
+wine_discord_bridge() {
+    local bridge=""
+    local candidate
+    for candidate in "$HOME/.local/share/agl-rust/discord-bridge.exe" \
+        /usr/share/steam/compatibilitytools.d/proton-cachyos-slr/files/lib/wine/discord-rpc-bridge/bridge.exe; do
+        if [[ -f "$candidate" ]]; then
+            bridge="$candidate"
+            break
+        fi
+    done
+    if [[ -z "$bridge" ]]; then
+        warn "Discord RPC: мост для системного Wine не найден"
+        return
+    fi
+    msg "Discord RPC: запускаю мост Wine"
+    WINEPREFIX="$WINEPREFIX" "${ARIZONA_GUI_WINE:-wine}" "$bridge" &
+    local bridge_pid=$!
+    trap "kill $bridge_pid 2>/dev/null || true; wait $bridge_pid 2>/dev/null || true" EXIT
+}
+
 do_gui_game() {
     local project="$1" nickname="$2" host="$3" port="$4"
     shift 4
@@ -738,6 +759,14 @@ do_gui_game() {
                 # A resident Wine process in the shared prefix must not block a direct game launch.
                 export PROTON_VERB=run
                 msg "Proton: прямой запуск (run)"
+            fi
+            if [[ "${ARIZONA_GUI_DISCORD_BRIDGE:-0}" == 1 ]]; then
+                if [[ "$RUNNER" == umu ]]; then
+                    export PROTON_DISCORD_BRIDGE=1
+                    msg "Discord RPC: запрошен встроенный мост Proton"
+                else
+                    wine_discord_bridge
+                fi
             fi
             export DXVK_CONFIG="d3d9.maxFrameLatency = 1; d3d9.maxFrameRate = ${FPS_LIMIT:-0}"
             if [[ "${MANGOHUD:-0}" == 1 ]]; then export MANGOHUD=1; fi

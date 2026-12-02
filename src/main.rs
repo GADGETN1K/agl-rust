@@ -19,6 +19,8 @@ struct Fields {
     mangohud: gtk::CheckButton,
     wayland: gtk::CheckButton,
     fps: gtk::SpinButton,
+    games_root: gtk::Entry,
+    discord_bridge: gtk::CheckButton,
     nickname: gtk::Entry,
     server: Rc<ServerPicker>,
     rodina_server: Rc<ServerPicker>,
@@ -41,6 +43,8 @@ impl Fields {
             mangohud: self.mangohud.is_active(),
             disable_wayland: !self.wayland.is_active(),
             fps_limit: self.fps.value_as_int() as u32,
+            games_root: self.games_root.text().trim().to_owned(),
+            discord_bridge: self.discord_bridge.is_active(),
             nickname: self.nickname.text().into(),
             server: self.server.active_id().unwrap_or_default(),
             rodina_server: self.rodina_server.active_id().unwrap_or_default(),
@@ -929,13 +933,25 @@ fn build_ui(app: &gtk::Application) {
 
     let install = gtk::Button::with_label("Проверить и обновить игру");
     install.set_halign(gtk::Align::Start);
-    let maintenance = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let maintenance = gtk::Box::new(gtk::Orientation::Vertical, 10);
     maintenance.add_css_class("settings-card");
     let maintenance_title = gtk::Label::new(Some("Файлы игры"));
     maintenance_title.add_css_class("heading");
     maintenance_title.set_xalign(0.0);
-    maintenance_title.set_hexpand(true);
     maintenance.append(&maintenance_title);
+    let games_root = path_row(
+        &maintenance,
+        &preferences,
+        "Папка сборок",
+        &settings.games_root,
+        "Пусто — найти существующую установку",
+        folder,
+    );
+    let storage_hint = gtk::Label::new(Some("Создаёт папки arizona и rodina на выбранном диске."));
+    storage_hint.add_css_class("secondary-text");
+    storage_hint.set_xalign(0.0);
+    storage_hint.set_wrap(true);
+    maintenance.append(&storage_hint);
     maintenance.append(&install);
     runner_page.append(&maintenance);
 
@@ -954,6 +970,12 @@ fn build_ui(app: &gtk::Application) {
     let mangohud = gtk::CheckButton::with_label("MangoHud");
     mangohud.set_active(settings.mangohud);
     compatibility.append(&mangohud);
+    let discord_bridge = gtk::CheckButton::with_label("Discord Rich Presence через мост");
+    discord_bridge.set_active(settings.discord_bridge);
+    discord_bridge.set_tooltip_text(Some(
+        "Передаёт статус из игры в запущенный Discord. В игре включи настройку Discord.",
+    ));
+    compatibility.append(&discord_bridge);
     let fps_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     fps_row.append(&gtk::Label::new(Some("Лимит FPS · 0 без ограничения")));
     let fps = gtk::SpinButton::with_range(0.0, 1000.0, 1.0);
@@ -1013,6 +1035,8 @@ fn build_ui(app: &gtk::Application) {
         mangohud,
         wayland: wayland.clone(),
         fps,
+        games_root,
+        discord_bridge,
         nickname: nickname.clone(),
         server,
         rodina_server,
@@ -1141,14 +1165,14 @@ fn build_ui(app: &gtk::Application) {
             let settings = fields.read();
             let project = if settings.rodina { "rodina" } else { "arizona" };
             let index = usize::from(settings.rodina);
-            let installed = launch::installed_game(project).is_some();
+            let installed = settings.installed_game(project).is_some();
             let update = update_checks[index].get();
             if !installing && installed && update == UpdateState::Checking {
                 return;
             }
             let downloading = installing || !installed || update == UpdateState::Available;
             let game_exit = (!downloading)
-                .then(|| launch::GameExitLog::capture(&launch::game_directory(project)));
+                .then(|| launch::GameExitLog::capture(&settings.game_directory(project)));
 
             let saved = settings.save();
             let log_start = std::fs::metadata(launch::log_path()).map_or(0, |file| file.len());
