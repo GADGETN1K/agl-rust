@@ -37,6 +37,8 @@ pub struct Settings {
     pub disable_wayland: bool,
     pub fps_limit: u32,
     pub games_root: String,
+    pub arizona_root: String,
+    pub rodina_root: String,
     pub discord_bridge: bool,
     pub nickname: String,
     pub server: String,
@@ -151,14 +153,34 @@ pub fn check_update(project: &str, directory: &Path, flags: &[String]) -> Update
 impl Settings {
     pub fn load() -> Result<Self> {
         match fs::read_to_string(config_path()) {
-            Ok(content) => Ok(toml::from_str(&content)?),
+            Ok(content) => {
+                let mut settings: Self = toml::from_str(&content)?;
+                if !settings.games_root.is_empty() {
+                    if settings.arizona_root.is_empty() {
+                        settings.arizona_root.clone_from(&settings.games_root);
+                    }
+                    if settings.rodina_root.is_empty() {
+                        settings.rodina_root.clone_from(&settings.games_root);
+                    }
+                    settings.games_root.clear();
+                }
+                Ok(settings)
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error.into()),
         }
     }
 
+    fn game_root(&self, project: &str) -> &str {
+        if project == "rodina" {
+            self.rodina_root.trim()
+        } else {
+            self.arizona_root.trim()
+        }
+    }
+
     pub fn game_directory(&self, project: &str) -> PathBuf {
-        let root = Path::new(self.games_root.trim());
+        let root = Path::new(self.game_root(project));
         if root.is_absolute() {
             root.join(project)
         } else {
@@ -171,7 +193,7 @@ impl Settings {
     }
 
     fn validate_games_root(&self) -> Result<()> {
-        let root = self.games_root.trim();
+        let root = self.game_root(if self.rodina { "rodina" } else { "arizona" });
         if root.is_empty() {
             return Ok(());
         }

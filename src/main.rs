@@ -19,7 +19,8 @@ struct Fields {
     mangohud: gtk::CheckButton,
     wayland: gtk::CheckButton,
     fps: gtk::SpinButton,
-    games_root: gtk::Entry,
+    arizona_root: gtk::Entry,
+    rodina_root: gtk::Entry,
     discord_bridge: gtk::CheckButton,
     nickname: gtk::Entry,
     server: Rc<ServerPicker>,
@@ -43,7 +44,9 @@ impl Fields {
             mangohud: self.mangohud.is_active(),
             disable_wayland: !self.wayland.is_active(),
             fps_limit: self.fps.value_as_int() as u32,
-            games_root: self.games_root.text().trim().to_owned(),
+            games_root: String::new(),
+            arizona_root: self.arizona_root.text().trim().to_owned(),
+            rodina_root: self.rodina_root.text().trim().to_owned(),
             discord_bridge: self.discord_bridge.is_active(),
             nickname: self.nickname.text().into(),
             server: self.server.active_id().unwrap_or_default(),
@@ -238,6 +241,83 @@ fn path_row(
         });
     });
     entry
+}
+
+fn mount_folders() -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+
+    let mut folders: Vec<_> = gtk::gio::VolumeMonitor::get()
+        .mounts()
+        .into_iter()
+        .filter_map(|mount| mount.root().path())
+        .collect();
+    if let Ok(mountinfo) = std::fs::read_to_string("/proc/self/mountinfo") {
+        for line in mountinfo.lines() {
+            let Some((mount, filesystem)) = line.split_once(" - ") else {
+                continue;
+            };
+            let Some(target) = mount.split_whitespace().nth(4) else {
+                continue;
+            };
+            let source = filesystem.split_whitespace().nth(1).unwrap_or_default();
+            let target = PathBuf::from(target.replace("\\040", " ").replace("\\134", "\\"));
+            if target != std::path::Path::new("/")
+                && (source.starts_with("/dev/")
+                    || ["/run/media", "/media", "/mnt"]
+                        .iter()
+                        .any(|base| target.starts_with(base)))
+            {
+                folders.push(target);
+            }
+        }
+    }
+    folders.retain(|path| path.is_absolute() && path.is_dir());
+    folders.sort();
+    folders.dedup();
+    folders
+}
+
+async fn choose_download_folder(
+    window: &gtk::Window,
+    settings: &Settings,
+    project: &str,
+) -> Option<std::path::PathBuf> {
+    let title = if project == "rodina" {
+        "Выбери диск или папку для Родины"
+    } else {
+        "Выбери диск или папку для Arizona"
+    };
+    let dialog = gtk::FileChooserDialog::new(
+        Some(title),
+        Some(window),
+        gtk::FileChooserAction::SelectFolder,
+        &[
+            ("Отмена", gtk::ResponseType::Cancel),
+            ("Скачать сюда", gtk::ResponseType::Accept),
+        ],
+    );
+    dialog.set_modal(true);
+    dialog.set_default_response(gtk::ResponseType::Accept);
+    for folder in mount_folders() {
+        let _ = dialog.add_shortcut_folder(&gtk::gio::File::for_path(folder));
+    }
+    let directory = settings.game_directory(project);
+    if let Some(folder) = directory
+        .parent()
+        .and_then(|path| path.ancestors().find(|ancestor| ancestor.is_dir()))
+    {
+        let _ = dialog.set_current_folder(Some(&gtk::gio::File::for_path(folder)));
+    }
+    let result = if dialog.run_future().await == gtk::ResponseType::Accept {
+        dialog
+            .file()
+            .and_then(|file| file.path())
+            .filter(|path| path.is_dir())
+    } else {
+        None
+    };
+    dialog.close();
+    result
 }
 
 fn open_path(path: &std::path::Path, status: &gtk::Label) {
@@ -939,15 +1019,36 @@ fn build_ui(app: &gtk::Application) {
     maintenance_title.add_css_class("heading");
     maintenance_title.set_xalign(0.0);
     maintenance.append(&maintenance_title);
-    let games_root = path_row(
-        &maintenance,
+    let storage_pages = gtk::Stack::new();
+    let arizona_storage = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let rodina_storage = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let arizona_root = path_row(
+        &arizona_storage,
         &preferences,
-        "Папка сборок",
-        &settings.games_root,
-        "Пусто — найти существующую установку",
+        "Папка сборки",
+        &settings.arizona_root,
+        "Пусто — найти установку",
         folder,
     );
-    let storage_hint = gtk::Label::new(Some("Создаёт папки arizona и rodina на выбранном диске."));
+    let rodina_root = path_row(
+        &rodina_storage,
+        &preferences,
+        "Папка сборки",
+        &settings.rodina_root,
+        "Пусто — найти установку",
+        folder,
+    );
+    storage_pages.add_named(&arizona_storage, Some("arizona"));
+    storage_pages.add_named(&rodina_storage, Some("rodina"));
+    storage_pages.set_visible_child_name(if settings.rodina { "rodina" } else { "arizona" });
+    rodina.connect_toggled({
+        let storage_pages = storage_pages.clone();
+        move |tab| {
+            storage_pages.set_visible_child_name(if tab.is_active() { "rodina" } else { "arizona" })
+        }
+    });
+    maintenance.append(&storage_pages);
+    let storage_hint = gtk::Label::new(Some("Сборка хранится в подпапке выбранного проекта."));
     storage_hint.add_css_class("secondary-text");
     storage_hint.set_xalign(0.0);
     storage_hint.set_wrap(true);
@@ -1035,7 +1136,8 @@ fn build_ui(app: &gtk::Application) {
         mangohud,
         wayland: wayland.clone(),
         fps,
-        games_root,
+        arizona_root,
+        rodina_root,
         discord_bridge,
         nickname: nickname.clone(),
         server,
@@ -1141,6 +1243,7 @@ fn build_ui(app: &gtk::Application) {
             glib::Propagation::Proceed
         }
     });
+    let choosing_folder = Rc::new(std::cell::Cell::new(false));
     for (button, installing) in [(&play, false), (&install, true)] {
         let fields = fields.clone();
         let status = status.clone();
@@ -1153,7 +1256,15 @@ fn build_ui(app: &gtk::Application) {
         let active_job = active_job.clone();
         let reset_wine = reset_wine.clone();
         let update_checks = update_checks.clone();
-        button.connect_clicked(move |_| {
+        let picker_parent = if installing {
+            preferences.downgrade()
+        } else {
+            window.clone().upcast::<gtk::Window>().downgrade()
+        };
+        let request_fields = fields.clone();
+        let request_checks = update_checks.clone();
+        let choosing_folder = choosing_folder.clone();
+        let start = Rc::new(move |settings: Settings, downloading: bool| {
             let (Some(play), Some(install), Some(settings_controls), Some(save)) = (
                 play.upgrade(),
                 install.upgrade(),
@@ -1162,19 +1273,18 @@ fn build_ui(app: &gtk::Application) {
             ) else {
                 return;
             };
-            let settings = fields.read();
             let project = if settings.rodina { "rodina" } else { "arizona" };
             let index = usize::from(settings.rodina);
-            let installed = settings.installed_game(project).is_some();
-            let update = update_checks[index].get();
-            if !installing && installed && update == UpdateState::Checking {
-                return;
-            }
-            let downloading = installing || !installed || update == UpdateState::Available;
             let game_exit = (!downloading)
                 .then(|| launch::GameExitLog::capture(&settings.game_directory(project)));
 
             let saved = settings.save();
+            if downloading {
+                if let Err(error) = &saved {
+                    status.set_text(&format!("Не удалось сохранить папку загрузки: {error}"));
+                    return;
+                }
+            }
             let log_start = std::fs::metadata(launch::log_path()).map_or(0, |file| file.len());
             let child = match settings.spawn(downloading, !downloading && reset_wine.replace(false))
             {
@@ -1292,6 +1402,45 @@ fn build_ui(app: &gtk::Application) {
                 save.set_sensitive(true);
                 glib::ControlFlow::Break
             });
+        });
+        button.connect_clicked(move |_| {
+            if choosing_folder.get() {
+                return;
+            }
+            let settings = request_fields.read();
+            let project = if settings.rodina { "rodina" } else { "arizona" };
+            let installed = settings.installed_game(project).is_some();
+            let update = request_checks[usize::from(settings.rodina)].get();
+            if !installing && installed && update == UpdateState::Checking {
+                return;
+            }
+            let downloading = installing || !installed || update == UpdateState::Available;
+            if !installed {
+                let Some(parent) = picker_parent.upgrade() else {
+                    return;
+                };
+                choosing_folder.set(true);
+                let choosing_folder = choosing_folder.clone();
+                let fields = request_fields.clone();
+                let start = start.clone();
+                glib::MainContext::default().spawn_local(async move {
+                    let chosen = choose_download_folder(&parent, &settings, project).await;
+                    choosing_folder.set(false);
+                    if let Some(folder) = chosen {
+                        let mut settings = settings;
+                        let (entry, destination) = if settings.rodina {
+                            (&fields.rodina_root, &mut settings.rodina_root)
+                        } else {
+                            (&fields.arizona_root, &mut settings.arizona_root)
+                        };
+                        *destination = folder.to_string_lossy().into_owned();
+                        entry.set_text(destination);
+                        start(settings, true);
+                    }
+                });
+            } else {
+                start(settings, downloading);
+            }
         });
     }
 
