@@ -2,16 +2,19 @@ Name:           agl-rust
 Version:        %{agl_version}
 Release:        1%{?dist}
 Summary:        Linux launcher for Arizona RP and Rodina
-License:        LicenseRef-Unspecified
+License:        LicenseRef-Unspecified AND Apache-2.0
 URL:            https://github.com/GADGETN1K/agl-rust
 Source0:        agl-rust
 Source1:        io.github.gadgetn1k.ArizonaLinuxLauncher.desktop
 Source2:        README.md
 Source3:        CHANGELOG.md
+Source4:        Roboto-LICENSE
+Source5:        Roboto-NOTICE
 ExclusiveArch:  x86_64
 Requires:       gtk4 >= 4.8
 Requires:       python3 >= 3.11
 Requires:       bash
+Requires:       fontconfig
 
 %global debug_package %{nil}
 
@@ -29,9 +32,14 @@ install -Dm644 %{SOURCE1} %{buildroot}%{_datadir}/applications/io.github.gadgetn
 install -Dm644 %{SOURCE2} %{buildroot}%{_docdir}/agl-rust/README.md
 install -Dm644 %{SOURCE3} %{buildroot}%{_docdir}/agl-rust/CHANGELOG.md
 
+install -Dm644 %{SOURCE4} %{buildroot}%{_licensedir}/agl-rust/Roboto-LICENSE
+install -Dm644 %{SOURCE5} %{buildroot}%{_licensedir}/agl-rust/Roboto-NOTICE
+
 %files
 %{_bindir}/agl-rust
 %{_datadir}/applications/io.github.gadgetn1k.ArizonaLinuxLauncher.desktop
 %doc %dir %{_docdir}/agl-rust
 %doc %{_docdir}/agl-rust/README.md
 %doc %{_docdir}/agl-rust/CHANGELOG.md
+%license %{_licensedir}/agl-rust/Roboto-LICENSE
+%license %{_licensedir}/agl-rust/Roboto-NOTICE

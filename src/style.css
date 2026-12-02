@@ -12,6 +12,7 @@
 @define-color accent_ink #172113;
 
 .app-shell {
+  font-family: "Roboto", sans-serif;
   background: @window_bg;
   color: @text;
 }

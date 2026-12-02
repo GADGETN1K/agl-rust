@@ -16,7 +16,7 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends build-essential ca-certificates curl git libgtk-4-dev pkg-config rpm zstd python3
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git libfontconfig1-dev libgtk-4-dev pkg-config rpm zstd python3
       - uses: actions/checkout@v4
       - name: Set up Rust
         run: |

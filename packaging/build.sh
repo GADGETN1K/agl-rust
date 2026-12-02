@@ -30,6 +30,8 @@ if [[ "$format" == all || "$format" == deb ]]; then
     install -Dm644 "$desktop" "$root/usr/share/applications/${desktop##*/}"
     install -Dm644 README.md "$root/usr/share/doc/agl-rust/README.md"
     install -Dm644 CHANGELOG.md "$root/usr/share/doc/agl-rust/CHANGELOG.md"
+    install -Dm644 vendor/roboto/LICENSE "$root/usr/share/doc/agl-rust/Roboto-LICENSE"
+    install -Dm644 vendor/roboto/NOTICE "$root/usr/share/doc/agl-rust/Roboto-NOTICE"
     mkdir -p "$root/DEBIAN"
     glibc_version=$(readelf --version-info "$binary" |
         sed -nE 's/.*Name: GLIBC_([0-9.]+) .*/\1/p' | sort -V | tail -n 1)
@@ -44,7 +46,7 @@ Section: games
 Priority: optional
 Architecture: amd64
 Maintainer: GADGETN1K <GADGETN1K@users.noreply.github.com>
-Depends: libc6 (>= $glibc_version), libgtk-4-1 (>= 4.8), python3 (>= 3.11), bash
+Depends: libc6 (>= $glibc_version), libgtk-4-1 (>= 4.8), libfontconfig1, python3 (>= 3.11), bash
 Homepage: https://github.com/GADGETN1K/agl-rust
 Description: Native Linux launcher for Arizona RP and Rodina
  Unofficial GTK launcher with game updates and server selection.
@@ -73,6 +75,8 @@ if [[ "$format" == all || "$format" == rpm ]]; then
     install -Dm644 "$desktop" "$rpm_root/SOURCES/${desktop##*/}"
     install -Dm644 README.md "$rpm_root/SOURCES/README.md"
     install -Dm644 CHANGELOG.md "$rpm_root/SOURCES/CHANGELOG.md"
+    install -Dm644 vendor/roboto/LICENSE "$rpm_root/SOURCES/Roboto-LICENSE"
+    install -Dm644 vendor/roboto/NOTICE "$rpm_root/SOURCES/Roboto-NOTICE"
     rpmbuild -bb --target x86_64 \
         --define "_topdir $rpm_root" \
         --define "agl_version $version" \
@@ -87,5 +91,7 @@ if [[ "$format" == all || "$format" == tar ]]; then
     install -Dm644 "$desktop" "$work/$archive/${desktop##*/}"
     install -Dm644 README.md "$work/$archive/README.md"
     install -Dm644 CHANGELOG.md "$work/$archive/CHANGELOG.md"
+    install -Dm644 vendor/roboto/LICENSE "$work/$archive/Roboto-LICENSE"
+    install -Dm644 vendor/roboto/NOTICE "$work/$archive/Roboto-NOTICE"
     tar --sort=name --owner=0 --group=0 -C "$work" --zstd -cf "$output/$archive.tar.zst" "$archive"
 fi

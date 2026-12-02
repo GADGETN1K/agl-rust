@@ -4,7 +4,7 @@
 
 ## Установка
 
-Релизы для Linux x86_64 публикуются в форматах DEB, RPM и tar.zst. Для интерфейса нужны GTK 4.8+, Python 3.11+ и Bash. Для запуска игры установи Wine или `umu-run`, а GameMode и MangoHud можно добавить по желанию.
+Релизы для Linux x86_64 публикуются в форматах DEB, RPM и tar.zst. Для интерфейса нужны GTK 4.8+, Fontconfig, Python 3.11+ и Bash. Для запуска игры установи Wine или `umu-run`, а GameMode и MangoHud можно добавить по желанию.
 
 **Debian и Ubuntu** — скачай пакет DEB и выполни в каталоге загрузок:
 
@@ -42,7 +42,7 @@ DEB и RPM добавляют **AGL Rust** в меню приложений.
 
 ## Сборка из исходников
 
-Нужны Rust, Cargo, компоновщик, pkg-config и файлы разработки GTK 4.
+Нужны Rust, Cargo, компоновщик, pkg-config и файлы разработки GTK 4 и Fontconfig.
 
 ```bash
 cargo build --release --locked
@@ -52,3 +52,5 @@ cargo build --release --locked
 `packaging/build.sh` создаёт пакеты в `dist/`. Для RPM нужен `rpmbuild`, для архива — `zstd`. Для сборки только одного формата передай `deb`, `rpm` или `tar`.
 
 GitHub Actions собирает релизные бинарники на Debian 12. При пуше тега вида `v0.1.0` workflow проверяет совпадение версии с `Cargo.toml`, собирает пакеты и публикует их с `SHA256SUMS`. Описание берётся из [истории изменений](CHANGELOG.md).
+
+В интерфейс встроен [Roboto 2](https://github.com/googlefonts/roboto-2) под лицензией [Apache 2.0](vendor/roboto/LICENSE).

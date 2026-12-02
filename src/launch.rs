@@ -58,6 +58,10 @@ fn xdg_dir(variable: &str, fallback: &str) -> PathBuf {
         .join("arizona-linux-launcher")
 }
 
+pub fn cache_dir() -> PathBuf {
+    xdg_dir("XDG_CACHE_HOME", ".cache")
+}
+
 pub fn config_path() -> PathBuf {
     xdg_dir("XDG_CONFIG_HOME", ".config").join("settings.toml")
 }
@@ -327,7 +331,7 @@ impl Settings {
 
 fn winello_command() -> Result<Command> {
     let source = include_bytes!("../vendor/arizona-winello.sh");
-    let dir = xdg_dir("XDG_CACHE_HOME", ".cache");
+    let dir = cache_dir();
     fs::create_dir_all(&dir)?;
     let script = dir.join("arizona-winello.sh");
     if fs::read(&script).ok().as_deref() != Some(source.as_slice()) {

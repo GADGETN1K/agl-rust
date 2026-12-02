@@ -1,4 +1,5 @@
 mod content;
+mod fonts;
 mod launch;
 mod server_picker;
 
@@ -1455,6 +1456,9 @@ fn build_ui(app: &gtk::Application) {
 }
 
 fn main() -> glib::ExitCode {
+    if let Err(error) = fonts::register(&launch::cache_dir()) {
+        eprintln!("Не удалось загрузить Roboto: {error}");
+    }
     let app = gtk::Application::builder()
         .application_id("io.github.gadgetn1k.ArizonaLinuxLauncher")
         .build();
