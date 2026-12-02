@@ -711,8 +711,20 @@ wine_discord_bridge() {
         warn "Discord RPC: мост для системного Wine не найден"
         return
     fi
-    msg "Discord RPC: запускаю мост Wine"
-    WINEPREFIX="$WINEPREFIX" "${ARIZONA_GUI_WINE:-wine}" "$bridge" &
+    local runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    local socket_dir=""
+    for candidate in "$runtime" "$runtime/app/com.discordapp.Discord" "$runtime/app/dev.vencord.Vesktop"; do
+        if [[ -S "$candidate/discord-ipc-0" ]]; then
+            socket_dir="$candidate"
+            break
+        fi
+    done
+    if [[ -z "$socket_dir" ]]; then
+        warn "Discord RPC: сокет Discord не найден"
+        return
+    fi
+    msg "Discord RPC: запускаю мост Wine в фоне"
+    WINEPREFIX="$WINEPREFIX" "${ARIZONA_GUI_WINE:-wine}" "$bridge" --rpc "$socket_dir" &
     local bridge_pid=$!
     trap "kill $bridge_pid 2>/dev/null || true; wait $bridge_pid 2>/dev/null || true" EXIT
 }
@@ -759,6 +771,12 @@ do_gui_game() {
                 # A resident Wine process in the shared prefix must not block a direct game launch.
                 export PROTON_VERB=run
                 msg "Proton: прямой запуск (run)"
+            fi
+            # Without a host systray, Wine can show its fallback tray as a separate window.
+            if use_wayland && ! grep -Fqx '"ShowSystray"=dword:00000000' "$WINEPREFIX/user.reg" 2>/dev/null; then
+                msg "Отключаю отдельный лоток Wine в этом префиксе"
+                run_wine reg add 'HKCU\Software\Wine\Explorer' /v ShowSystray /t REG_DWORD /d 0 /f \
+                    || warn "Не удалось отключить отдельный лоток Wine"
             fi
             if [[ "${ARIZONA_GUI_DISCORD_BRIDGE:-0}" == 1 ]]; then
                 if [[ "$RUNNER" == umu ]]; then
