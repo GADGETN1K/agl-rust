@@ -1,0 +1,68 @@
+name: Linux release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    container: debian:12
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git libgtk-4-dev pkg-config rpm zstd python3
+      - uses: actions/checkout@v4
+      - name: Set up Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Build and verify packages
+        shell: bash
+        run: |
+          version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Git tag and Cargo version differ." >&2
+            exit 1
+          fi
+          cargo build --release --locked
+          packaging/build.sh
+          dpkg-deb -I dist/*.deb
+          rpm -qpl dist/*.rpm
+          tar --zstd -tf dist/*.tar.zst
+          (cd dist && sha256sum -- *.deb *.rpm *.tar.zst > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agl-rust-linux
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: agl-rust-linux
+          path: dist
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '
+            /^## \[/ { if (found) exit; found = index($0, "[" version "]") > 0; next }
+            found { print }
+          ' CHANGELOG.md > /tmp/agl-release-notes.md
+          grep -q '[^[:space:]]' /tmp/agl-release-notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --title "AGL Rust $GITHUB_REF_NAME" --notes-file /tmp/agl-release-notes.md

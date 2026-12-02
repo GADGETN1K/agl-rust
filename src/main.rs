@@ -1,0 +1,1290 @@
+mod content;
+mod launch;
+mod server_picker;
+
+use gtk::glib;
+use gtk::prelude::*;
+use launch::{Runner, Settings, UpdateState};
+use server_picker::ServerPicker;
+use std::io::{BufRead, BufReader};
+use std::rc::Rc;
+use std::time::Duration;
+
+#[derive(Clone)]
+struct Fields {
+    runner: gtk::DropDown,
+    wine: gtk::Entry,
+    proton: gtk::Entry,
+    gamemode: gtk::CheckButton,
+    mangohud: gtk::CheckButton,
+    wayland: gtk::CheckButton,
+    fps: gtk::SpinButton,
+    nickname: gtk::Entry,
+    server: Rc<ServerPicker>,
+    rodina_server: Rc<ServerPicker>,
+    rodina: gtk::ToggleButton,
+    arizona_flags: Vec<gtk::CheckButton>,
+    rodina_flags: Vec<gtk::CheckButton>,
+}
+
+impl Fields {
+    fn read(&self) -> Settings {
+        Settings {
+            runner: if self.runner.selected() == 0 {
+                Runner::Proton
+            } else {
+                Runner::Wine
+            },
+            wine: self.wine.text().into(),
+            proton: self.proton.text().into(),
+            gamemode: self.gamemode.is_active(),
+            mangohud: self.mangohud.is_active(),
+            disable_wayland: !self.wayland.is_active(),
+            fps_limit: self.fps.value_as_int() as u32,
+            nickname: self.nickname.text().into(),
+            server: self.server.active_id().unwrap_or_default(),
+            rodina_server: self.rodina_server.active_id().unwrap_or_default(),
+            rodina: self.rodina.is_active(),
+            arizona_flags: selected_flags(&self.arizona_flags),
+            rodina_flags: selected_flags(&self.rodina_flags),
+        }
+    }
+}
+
+fn selected_flags(controls: &[gtk::CheckButton]) -> Vec<String> {
+    controls
+        .iter()
+        .zip(launch::GAME_FLAGS)
+        .filter_map(|(control, (_, flag))| control.is_active().then(|| flag.to_owned()))
+        .collect()
+}
+
+fn game_options(stack: &gtk::Stack, project: &str, active: &[String]) -> Vec<gtk::CheckButton> {
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    list.add_css_class("game-options");
+    let title = if project == "rodina" {
+        "Параметры Родины"
+    } else {
+        "Параметры Arizona"
+    };
+    let heading = gtk::Label::new(Some(title));
+    heading.add_css_class("heading");
+    heading.set_xalign(0.0);
+    list.append(&heading);
+    let controls = launch::GAME_FLAGS.iter().map(|&(label, flag)| {
+        let control = gtk::CheckButton::with_label(label);
+        control.set_active(active.iter().any(|value| value == flag));
+        if flag == "-trees_new" {
+            control.set_tooltip_text(Some("Для новых текстур может потребоваться обновление файлов в официальном лаунчере."));
+        }
+        list.append(&control);
+        control
+    }).collect();
+    stack.add_titled(
+        &list,
+        Some(project),
+        if project == "rodina" {
+            "Родина"
+        } else {
+            "Arizona"
+        },
+    );
+    controls
+}
+
+fn add_settings_page(stack: &gtk::Stack, name: &str, title: &str, section: &gtk::Box) {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    page.add_css_class("settings-content");
+    page.append(section);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&page)
+        .build();
+    stack.add_titled(&scroll, Some(name), title);
+}
+
+fn bind_version(combo: &gtk::ComboBoxText, entry: &gtk::Entry) {
+    combo.set_active_id(Some(&entry.text()));
+    let selected_path = entry.clone();
+    combo.connect_changed(move |combo| {
+        if let Some(path) = combo.active_id() {
+            if selected_path.text() != path {
+                selected_path.set_text(&path);
+            }
+        }
+    });
+    let combo = combo.downgrade();
+    entry.connect_changed(move |entry| {
+        if let Some(combo) = combo.upgrade() {
+            if !combo.set_active_id(Some(&entry.text())) {
+                combo.set_active(None);
+            }
+        }
+    });
+}
+
+fn show_game_state(play: &gtk::Button, status: &gtk::Label, installed: bool, update: UpdateState) {
+    let (action, message) = if !installed {
+        ("Обновить", "Сборка не скачана")
+    } else {
+        match update {
+            UpdateState::Checking => ("Проверка…", "Проверка обновлений…"),
+            UpdateState::Current => ("Играть", "Готов к запуску"),
+            UpdateState::Available => ("Обновить", "Требуется обновление"),
+            UpdateState::Unavailable => ("Играть", "Проверка обновлений недоступна"),
+        }
+    };
+    play.set_label(action);
+    status.set_text(message);
+}
+
+fn start_update_checks(settings: &Settings) -> Rc<[std::cell::Cell<UpdateState>; 2]> {
+    let checks = Rc::new(std::array::from_fn(|_| {
+        std::cell::Cell::new(UpdateState::Unavailable)
+    }));
+    for (index, (project, flags)) in [
+        ("arizona", &settings.arizona_flags),
+        ("rodina", &settings.rodina_flags),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let Some(directory) = launch::installed_game(project) else {
+            continue;
+        };
+        checks[index].set(UpdateState::Checking);
+        let flags = flags.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(launch::check_update(project, &directory, &flags));
+        });
+        let checks = Rc::downgrade(&checks);
+        glib::timeout_add_local(Duration::from_millis(250), move || {
+            let Some(checks) = checks.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let result = match receiver.try_recv() {
+                Ok(result) => result,
+                Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => UpdateState::Unavailable,
+            };
+            if checks[index].get() == UpdateState::Checking {
+                checks[index].set(result);
+            }
+            glib::ControlFlow::Break
+        });
+    }
+    checks
+}
+
+fn settings_row(parent: &gtk::Box, title: &str, control: &impl IsA<gtk::Widget>) {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.add_css_class("settings-row");
+    let label = gtk::Label::new(Some(title));
+    label.set_xalign(0.0);
+    label.set_width_chars(13);
+    label.add_css_class("secondary-text");
+    control.set_hexpand(true);
+    row.append(&label);
+    row.append(control);
+    parent.append(&row);
+}
+
+fn path_row(
+    parent: &gtk::Box,
+    window: &gtk::Window,
+    title: &str,
+    value: &str,
+    hint: &str,
+    action: gtk::FileChooserAction,
+) -> gtk::Entry {
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let entry = gtk::Entry::new();
+    entry.set_hexpand(true);
+    entry.set_text(value);
+    entry.set_placeholder_text(Some(hint));
+    line.append(&entry);
+
+    let choose = gtk::Button::from_icon_name("folder-open-symbolic");
+    choose.set_tooltip_text(Some("Выбрать путь"));
+    choose.add_css_class("browse-button");
+    line.append(&choose);
+    settings_row(parent, title, &line);
+
+    let window = window.downgrade();
+    let target = entry.clone();
+    choose.connect_clicked(move |_| {
+        let Some(window) = window.upgrade() else {
+            return;
+        };
+        let dialog = gtk::FileChooserNative::new(
+            Some("Выбери путь"),
+            Some(&window),
+            action,
+            Some("Выбрать"),
+            Some("Отмена"),
+        );
+        let target = target.clone();
+        glib::MainContext::default().spawn_local(async move {
+            if dialog.run_future().await == gtk::ResponseType::Accept {
+                if let Some(path) = dialog.file().and_then(|file| file.path()) {
+                    target.set_text(&path.to_string_lossy());
+                }
+            }
+        });
+    });
+    entry
+}
+
+fn open_path(path: &std::path::Path, status: &gtk::Label) {
+    if !path.exists() {
+        status.set_text(&format!("Путь пока недоступен: {}", path.display()));
+        return;
+    }
+    let uri = gtk::gio::File::for_path(path).uri();
+    if let Err(error) =
+        gtk::gio::AppInfo::launch_default_for_uri(&uri, None::<&gtk::gio::AppLaunchContext>)
+    {
+        status.set_text(&format!("Не удалось открыть: {error}"));
+    }
+}
+
+fn build_menu(
+    button: &gtk::MenuButton,
+    window: &gtk::ApplicationWindow,
+    status: &gtk::Label,
+    fields: &Rc<Fields>,
+) {
+    let menu = gtk::Popover::new();
+    let items = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    items.add_css_class("menu-items");
+    let entries = [
+        "Папка игры",
+        "Файл настроек",
+        "Журнал запуска",
+        "О программе",
+    ];
+    for (index, label) in entries.into_iter().enumerate() {
+        let item = gtk::Button::with_label(label);
+        item.add_css_class("flat");
+        if let Some(label) = item.child().and_downcast::<gtk::Label>() {
+            label.set_xalign(0.0);
+        }
+        let menu = menu.downgrade();
+        let window = window.downgrade();
+        let status = status.clone();
+        let fields = fields.clone();
+        item.connect_clicked(move |_| {
+            if let Some(menu) = menu.upgrade() {
+                menu.popdown();
+            }
+            match index {
+                0 => {
+                    let project = if fields.rodina.is_active() {
+                        "rodina"
+                    } else {
+                        "arizona"
+                    };
+                    if let Some(directory) = launch::installed_game(project) {
+                        open_path(&directory, &status);
+                    } else {
+                        status.set_text("Сборка не скачана");
+                    }
+                }
+                1 => open_path(&launch::config_path(), &status),
+                2 => open_path(&launch::log_path(), &status),
+                _ => {
+                    if let Some(window) = window.upgrade() {
+                        gtk::AboutDialog::builder()
+                            .transient_for(&window)
+                            .modal(true)
+                            .program_name("Arizona для Linux")
+                            .version(env!("CARGO_PKG_VERSION"))
+                            .comments("Неофициальный лаунчер Arizona Role Play")
+                            .build()
+                            .present();
+                    }
+                }
+            }
+        });
+        items.append(&item);
+    }
+    menu.set_child(Some(&items));
+    button.set_popover(Some(&menu));
+}
+
+fn format_online(value: &str) -> String {
+    let count = value.len();
+    let mut formatted = String::new();
+    for (index, digit) in value.chars().enumerate() {
+        if index != 0 && (count - index) % 3 == 0 {
+            formatted.push(' ');
+        }
+        formatted.push(digit);
+    }
+    formatted
+}
+
+type ServerViews = Vec<(
+    String,
+    std::rc::Weak<ServerPicker>,
+    glib::WeakRef<gtk::Label>,
+)>;
+
+fn show_server_feed(views: &ServerViews, data: &str) {
+    for (project, combo, total) in views {
+        let (Some(combo), Some(total)) = (combo.upgrade(), total.upgrade()) else {
+            continue;
+        };
+        let mut rows = String::new();
+        let mut current_total = None;
+        for line in data.lines() {
+            let Some((group, entry)) = line.split_once('\t') else {
+                continue;
+            };
+            if group != project {
+                continue;
+            }
+            if let Some(server) = entry.strip_prefix("server\t") {
+                rows.push_str(server);
+                rows.push('\n');
+            } else if let Some((players, queue)) = entry
+                .strip_prefix("total\t")
+                .and_then(|entry| entry.split_once('\t'))
+            {
+                current_total = Some(if queue == "0" {
+                    format_online(players)
+                } else {
+                    format!("{} (+{})", format_online(players), format_online(queue))
+                });
+            }
+        }
+        total.set_text(current_total.as_deref().unwrap_or("Нет данных"));
+        if rows.is_empty() {
+            let fallback = if project == "rodina" {
+                include_str!("../vendor/rodina-servers.tsv")
+            } else {
+                include_str!("../vendor/arizona-servers.tsv")
+            };
+            for (name, address) in fallback.lines().filter_map(|line| line.split_once('\t')) {
+                rows.push_str(&format!("{name} · Нет данных\t{address}\n"));
+            }
+        }
+        combo.fill(&rows);
+    }
+}
+
+fn refresh_servers(views: &[(&str, &Rc<ServerPicker>, &gtk::Label)]) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result = std::process::Command::new("python3")
+            .args([
+                "-I",
+                "-c",
+                concat!(
+                    include_str!("../vendor/image-cache.py"),
+                    "\n",
+                    include_str!("../vendor/official-servers.py")
+                ),
+            ])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let Ok(mut process) = result else { return };
+        if let Some(output) = process.stdout.take() {
+            for line in BufReader::new(output).lines() {
+                let Ok(line) = line else { break };
+                if sender.send(line).is_err() {
+                    let _ = process.kill();
+                    break;
+                }
+            }
+        }
+        let _ = process.wait();
+    });
+    let views: ServerViews = views
+        .iter()
+        .map(|(project, combo, total)| {
+            (project.to_string(), Rc::downgrade(combo), total.downgrade())
+        })
+        .collect();
+    let mut feed = String::new();
+    let mut displayed = false;
+    glib::timeout_add_local(Duration::from_millis(150), move || {
+        if views.iter().all(|(_, combo, _)| combo.upgrade().is_none()) {
+            return glib::ControlFlow::Break;
+        }
+        for _ in 0..96 {
+            let line = match receiver.try_recv() {
+                Ok(line) => line,
+                Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    if !displayed {
+                        show_server_feed(&views, "");
+                    }
+                    return glib::ControlFlow::Break;
+                }
+            };
+            if line == "feed-ready" {
+                show_server_feed(&views, &feed);
+                displayed = true;
+            } else if !displayed {
+                feed.push_str(&line);
+                feed.push('\n');
+            } else if let Some((project, entry)) = line.split_once('\t') {
+                if let Some((address, path)) = entry
+                    .strip_prefix("icon\t")
+                    .and_then(|entry| entry.split_once('\t'))
+                {
+                    if let Some(combo) = views
+                        .iter()
+                        .find(|(name, _, _)| name == project)
+                        .and_then(|(_, combo, _)| combo.upgrade())
+                    {
+                        combo.set_icon(address, path);
+                    }
+                }
+            }
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
+fn official_art(project: &str) -> Option<[gtk::gdk::Texture; 2]> {
+    let output = std::process::Command::new("python3")
+        .args(["-I", "-c", include_str!("../vendor/official-art.py")])
+        .arg(launch::winello_config_path())
+        .arg(project)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let mut remaining = output.stdout.as_slice();
+    let mut read_texture = || {
+        let size = u32::from_le_bytes(remaining.get(..4)?.try_into().ok()?) as usize;
+        let bytes = remaining.get(4..4 + size)?.to_vec();
+        remaining = remaining.get(4 + size..)?;
+        gtk::gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes)).ok()
+    };
+    Some([read_texture()?, read_texture()?])
+}
+
+fn dialog_header(window: &gtk::Window, close_label: &str) -> gtk::HeaderBar {
+    let header = gtk::HeaderBar::new();
+    header.set_show_title_buttons(false);
+    let close = gtk::Button::from_icon_name("window-close-symbolic");
+    close.set_tooltip_text(Some(close_label));
+    close.add_css_class("close-window");
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    actions.add_css_class("window-actions");
+    actions.append(&close);
+    header.pack_end(&actions);
+    let window = window.downgrade();
+    close.connect_clicked(move |_| {
+        if let Some(window) = window.upgrade() {
+            window.close();
+        }
+    });
+    header
+}
+
+fn window_controls(window: &gtk::ApplicationWindow) -> gtk::Box {
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    for (icon, label, action) in [
+        ("window-minimize-symbolic", "Свернуть", 0),
+        ("window-maximize-symbolic", "Развернуть", 1),
+        ("window-close-symbolic", "Закрыть", 2),
+    ] {
+        let button = gtk::Button::from_icon_name(icon);
+        button.set_tooltip_text(Some(label));
+        let target = window.downgrade();
+        button.connect_clicked(move |_| {
+            let Some(window) = target.upgrade() else {
+                return;
+            };
+            match action {
+                0 => window.minimize(),
+                1 if window.is_maximized() => window.unmaximize(),
+                1 => window.maximize(),
+                _ => window.close(),
+            }
+        });
+        if action == 1 {
+            let button = button.downgrade();
+            window.connect_maximized_notify(move |window| {
+                if let Some(button) = button.upgrade() {
+                    let maximized = window.is_maximized();
+                    button.set_icon_name(if maximized {
+                        "window-restore-symbolic"
+                    } else {
+                        "window-maximize-symbolic"
+                    });
+                    button.set_tooltip_text(Some(if maximized {
+                        "Восстановить"
+                    } else {
+                        "Развернуть"
+                    }));
+                }
+            });
+        }
+        if action == 2 {
+            button.add_css_class("close-window");
+        }
+        controls.append(&button);
+    }
+    controls
+}
+
+fn adapt_main_layout(window: &gtk::ApplicationWindow, footer: &gtk::Box) {
+    let footer = footer.downgrade();
+    window.connect_realize(move |window| {
+        let Some(surface) = window.surface() else {
+            return;
+        };
+        let window = window.downgrade();
+        let footer = footer.clone();
+        surface.connect_layout(move |_, width, height| {
+            let (Some(window), Some(footer)) = (window.upgrade(), footer.upgrade()) else {
+                return;
+            };
+            let narrow = width < 760;
+            let short = height < 590;
+            let wide = width >= 1500 && height >= 740;
+            for (class, enabled) in [("narrow", narrow), ("short", short), ("wide", wide)] {
+                if enabled && !window.has_css_class(class) {
+                    window.add_css_class(class);
+                } else if !enabled && window.has_css_class(class) {
+                    window.remove_css_class(class);
+                }
+            }
+            footer.set_orientation(if narrow {
+                gtk::Orientation::Vertical
+            } else {
+                gtk::Orientation::Horizontal
+            });
+        });
+    });
+}
+
+fn build_ui(app: &gtk::Application) {
+    if let Some(window) = app.active_window() {
+        window.present();
+        return;
+    }
+    let (settings, startup_status) = match Settings::load() {
+        Ok(settings) => (settings, String::new()),
+        Err(error) => (
+            Settings::default(),
+            format!("Ошибка чтения настроек: {error}"),
+        ),
+    };
+    let window = gtk::ApplicationWindow::builder()
+        .application(app)
+        .title("Arizona для Linux")
+        .default_width(1120)
+        .default_height(660)
+        .build();
+    window.add_css_class("app-shell");
+    window.add_css_class("main-shell");
+
+    let header = gtk::HeaderBar::new();
+    header.set_show_title_buttons(false);
+    header.set_title_widget(Some(&gtk::Box::new(gtk::Orientation::Horizontal, 0)));
+    let project_controls = gtk::Box::new(gtk::Orientation::Horizontal, 14);
+    project_controls.set_valign(gtk::Align::Center);
+    let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    tabs.add_css_class("project-tabs");
+    let arizona = gtk::ToggleButton::with_label("Arizona");
+    let rodina = gtk::ToggleButton::with_label("Родина");
+    rodina.set_group(Some(&arizona));
+    if settings.rodina {
+        rodina.set_active(true);
+    } else {
+        arizona.set_active(true);
+    }
+    tabs.append(&arizona);
+    tabs.append(&rodina);
+    project_controls.append(&tabs);
+    header.pack_start(&project_controls);
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 3);
+    toolbar.add_css_class("window-actions");
+    let settings_button = gtk::Button::from_icon_name("emblem-system-symbolic");
+    settings_button.set_tooltip_text(Some("Настройки запуска"));
+    let menu_button = gtk::MenuButton::builder()
+        .icon_name("view-more-symbolic")
+        .tooltip_text("Меню лаунчера")
+        .build();
+    toolbar.append(&settings_button);
+    toolbar.append(&menu_button);
+    let separator = gtk::Separator::new(gtk::Orientation::Vertical);
+    separator.set_valign(gtk::Align::Center);
+    toolbar.append(&separator);
+    toolbar.append(&window_controls(&window));
+    header.pack_end(&toolbar);
+    window.set_titlebar(Some(&header));
+
+    let backdrop = gtk::Overlay::new();
+    let artwork = gtk::Picture::new();
+    artwork.set_content_fit(gtk::ContentFit::Cover);
+    backdrop.set_child(Some(&artwork));
+    let foreground = gtk::Picture::new();
+    foreground.set_content_fit(gtk::ContentFit::Cover);
+    backdrop.add_overlay(&foreground);
+    let stage = gtk::Box::new(gtk::Orientation::Vertical, 24);
+    stage.add_css_class("stage");
+
+    let game = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    game.set_valign(gtk::Align::Start);
+    game.add_css_class("game-overview");
+    game.set_halign(gtk::Align::Start);
+    let brand = gtk::Label::new(Some("ARIZONA"));
+    brand.add_css_class("game-title");
+    brand.set_xalign(0.0);
+    game.append(&brand);
+    let subtitle = gtk::Label::new(Some("ROLE PLAY"));
+    subtitle.add_css_class("game-subtitle");
+    subtitle.set_xalign(0.0);
+    game.append(&subtitle);
+
+    let nickname = gtk::Entry::new();
+    nickname.add_css_class("nickname");
+    nickname.set_placeholder_text(Some("Игровой ник"));
+    nickname.set_text(&settings.nickname);
+    nickname.set_width_chars(16);
+    nickname.set_icon_from_icon_name(
+        gtk::EntryIconPosition::Primary,
+        Some("avatar-default-symbolic"),
+    );
+    nickname.set_tooltip_text(Some("Игровой ник"));
+    project_controls.append(&nickname);
+
+    let servers = gtk::Stack::new();
+    servers.add_css_class("connection");
+    let server = ServerPicker::new(&settings.server, "Сервер Arizona RP");
+    server.fill(include_str!("../vendor/arizona-servers.tsv"));
+    servers.add_named(server.widget(), Some("arizona"));
+    let rodina_server = ServerPicker::new(&settings.rodina_server, "Сервер Родины RP");
+    rodina_server.fill(include_str!("../vendor/rodina-servers.tsv"));
+    servers.add_named(rodina_server.widget(), Some("rodina"));
+
+    let online_title = gtk::Label::new(Some("Общий онлайн"));
+    online_title.add_css_class("secondary-text");
+    online_title.set_xalign(0.0);
+    online_title.set_margin_top(12);
+    game.append(&online_title);
+    let online = gtk::Stack::new();
+    let arizona_online = gtk::Label::new(Some("Загрузка…"));
+    let rodina_online = gtk::Label::new(Some("Загрузка…"));
+    for (project, count) in [("arizona", &arizona_online), ("rodina", &rodina_online)] {
+        count.set_xalign(0.0);
+        count.add_css_class("online-count");
+        online.add_named(count, Some(project));
+    }
+    game.append(&online);
+    refresh_servers(&[
+        ("arizona", &server, &arizona_online),
+        ("rodina", &rodina_server, &rodina_online),
+    ]);
+    let server_ref = Rc::downgrade(&server);
+    let rodina_server_ref = Rc::downgrade(&rodina_server);
+    let arizona_online = arizona_online.downgrade();
+    let rodina_online = rodina_online.downgrade();
+    glib::timeout_add_seconds_local(30, move || {
+        let (Some(server), Some(rodina_server), Some(arizona_online), Some(rodina_online)) = (
+            server_ref.upgrade(),
+            rodina_server_ref.upgrade(),
+            arizona_online.upgrade(),
+            rodina_online.upgrade(),
+        ) else {
+            return glib::ControlFlow::Break;
+        };
+        refresh_servers(&[
+            ("arizona", &server, &arizona_online),
+            ("rodina", &rodina_server, &rodina_online),
+        ]);
+        glib::ControlFlow::Continue
+    });
+
+    let resources = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    resources.add_css_class("resource-actions");
+    resources.set_margin_top(12);
+    let links = [
+        ("Сайт", "https://arizona-rp.com/", "https://rodina-rp.com/"),
+        (
+            "Форум",
+            "https://forum.arizona-rp.com/",
+            "https://forum.rodina-rp.com/",
+        ),
+        (
+            "База знаний",
+            "https://chatwoot.arizona-rp.com/hc/arizona-rp/ru",
+            "https://help.rodina-rp.com/",
+        ),
+    ]
+    .map(|(label, arizona_url, rodina_url)| {
+        let link = gtk::LinkButton::with_label(arizona_url, label);
+        resources.append(&link);
+        (link, arizona_url, rodina_url)
+    });
+    game.append(&resources);
+
+    let news_heading = gtk::Label::new(Some("Обновления"));
+    news_heading.set_xalign(0.0);
+    news_heading.set_margin_top(16);
+    news_heading.add_css_class("news-heading");
+    game.append(&news_heading);
+    let news = content::news();
+    game.append(&news);
+
+    let mods = gtk::Button::with_label("Модификации");
+    resources.append(&mods);
+    let refresh_mods = |button: &gtk::Button, is_rodina| {
+        let project = if is_rodina { "rodina" } else { "arizona" };
+        let available = launch::installed_game(project).is_some();
+        button.set_sensitive(available);
+        button.set_tooltip_text((!available).then_some("Сначала установи сборку выбранной игры"));
+    };
+    mods.connect_clicked({
+        let window = window.downgrade();
+        let rodina = rodina.downgrade();
+        move |_| {
+            if let (Some(window), Some(rodina)) = (window.upgrade(), rodina.upgrade()) {
+                content::show_mods(
+                    &window,
+                    if rodina.is_active() {
+                        "rodina"
+                    } else {
+                        "arizona"
+                    },
+                );
+            }
+        }
+    });
+    let poll_mods = mods.downgrade();
+    let poll_tab = rodina.downgrade();
+    glib::timeout_add_local(Duration::from_secs(2), move || {
+        let (Some(mods), Some(rodina)) = (poll_mods.upgrade(), poll_tab.upgrade()) else {
+            return glib::ControlFlow::Break;
+        };
+        refresh_mods(&mods, rodina.is_active());
+        glib::ControlFlow::Continue
+    });
+
+    let update_project = {
+        let servers = servers.clone();
+        move |tab: &gtk::ToggleButton| {
+            let is_rodina = tab.is_active();
+            let project = if is_rodina { "rodina" } else { "arizona" };
+            servers.set_visible_child_name(project);
+            online.set_visible_child_name(project);
+            brand.set_text(if is_rodina { "РОДИНА" } else { "ARIZONA" });
+            news.set_visible_child_name(project);
+            refresh_mods(&mods, is_rodina);
+            for (link, arizona_url, rodina_url) in &links {
+                link.set_uri(if is_rodina { rodina_url } else { arizona_url });
+            }
+            if let Some([background, characters]) = official_art(project) {
+                artwork.set_paintable(Some(&background));
+                foreground.set_paintable(Some(&characters));
+            } else {
+                artwork.set_paintable(None::<&gtk::gdk::Texture>);
+                foreground.set_paintable(None::<&gtk::gdk::Texture>);
+            }
+        }
+    };
+    update_project(&rodina);
+    rodina.connect_toggled(update_project);
+    stage.append(&game);
+    let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    spacer.set_vexpand(true);
+    stage.append(&spacer);
+
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    footer.add_css_class("launch-bar");
+    let activity = gtk::Box::new(gtk::Orientation::Vertical, 7);
+    activity.set_hexpand(true);
+    activity.set_valign(gtk::Align::Center);
+    let status = gtk::Label::new(Some(if startup_status.is_empty() {
+        "Готов к запуску"
+    } else {
+        &startup_status
+    }));
+    status.set_wrap(true);
+    status.set_xalign(0.0);
+    status.set_selectable(true);
+    status.add_css_class("launch-status");
+    activity.append(&status);
+    let progress_bar = gtk::ProgressBar::new();
+    progress_bar.set_visible(false);
+    activity.append(&progress_bar);
+    footer.append(&activity);
+
+    let launch_actions = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    launch_actions.add_css_class("launch-actions");
+    launch_actions.set_hexpand(false);
+    launch_actions.set_halign(gtk::Align::End);
+    servers.set_hexpand(false);
+    launch_actions.append(&servers);
+    let play = gtk::Button::with_label("Играть");
+    play.add_css_class("play");
+    launch_actions.append(&play);
+    footer.append(&launch_actions);
+    adapt_main_layout(&window, &footer);
+    stage.append(&footer);
+    backdrop.add_overlay(&stage);
+    backdrop.set_measure_overlay(&stage, true);
+    window.set_child(Some(&backdrop));
+
+    let preferences = gtk::Window::builder()
+        .title("Настройки запуска")
+        .transient_for(&window)
+        .modal(true)
+        .hide_on_close(true)
+        .default_width(730)
+        .default_height(445)
+        .build();
+    preferences.add_css_class("app-shell");
+    preferences.set_titlebar(Some(&dialog_header(&preferences, "Закрыть настройки")));
+    settings_button.connect_clicked({
+        let preferences = preferences.clone();
+        move |_| preferences.present()
+    });
+
+    let settings_layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let settings_body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    settings_body.set_vexpand(true);
+    let settings_pages = gtk::Stack::new();
+    settings_pages.set_hexpand(true);
+    let navigation = gtk::StackSidebar::new();
+    navigation.set_stack(&settings_pages);
+    navigation.add_css_class("settings-navigation");
+    settings_body.append(&navigation);
+    settings_body.append(&settings_pages);
+    settings_layout.append(&settings_body);
+    preferences.set_child(Some(&settings_layout));
+    let controls = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    controls.add_css_class("settings-card");
+    let runner_page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    runner_page.append(&controls);
+    add_settings_page(&settings_pages, "runner", "Запуск", &runner_page);
+    let heading = gtk::Label::new(Some("Среда запуска"));
+    heading.add_css_class("heading");
+    heading.set_xalign(0.0);
+    controls.append(&heading);
+    let runner = gtk::DropDown::from_strings(&["Proton через umu", "Wine"]);
+    runner.set_selected(if settings.runner == Runner::Proton {
+        0
+    } else {
+        1
+    });
+    settings_row(&controls, "Раннер", &runner);
+
+    let file = gtk::FileChooserAction::Open;
+    let folder = gtk::FileChooserAction::SelectFolder;
+    let proton_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let proton_versions = gtk::ComboBoxText::new();
+    proton_versions.append(Some(""), "Автовыбор Proton");
+    proton_versions.append(Some("GE-Proton"), "GE-Proton · скачать через umu");
+    for path in launch::local_versions(true) {
+        if let Some(name) = path.file_name() {
+            proton_versions.append(Some(&path.to_string_lossy()), &name.to_string_lossy());
+        }
+    }
+    settings_row(&proton_box, "Версия", &proton_versions);
+    let proton = path_row(
+        &proton_box,
+        &preferences,
+        "Папка",
+        &settings.proton,
+        "Пусто — автовыбор Proton",
+        folder,
+    );
+    bind_version(&proton_versions, &proton);
+    controls.append(&proton_box);
+
+    let wine_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let wine_versions = gtk::ComboBoxText::new();
+    wine_versions.append(Some(""), "Системный Wine");
+    for path in launch::local_versions(false) {
+        if let Some(name) = path
+            .parent()
+            .and_then(std::path::Path::parent)
+            .and_then(std::path::Path::file_name)
+        {
+            wine_versions.append(Some(&path.to_string_lossy()), &name.to_string_lossy());
+        }
+    }
+    settings_row(&wine_box, "Версия", &wine_versions);
+    let wine = path_row(
+        &wine_box,
+        &preferences,
+        "Файл Wine",
+        &settings.wine,
+        "Пусто — системный Wine",
+        file,
+    );
+    bind_version(&wine_versions, &wine);
+    controls.append(&wine_box);
+
+    let install = gtk::Button::with_label("Проверить и обновить игру");
+    install.set_halign(gtk::Align::Start);
+    let maintenance = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    maintenance.add_css_class("settings-card");
+    let maintenance_title = gtk::Label::new(Some("Файлы игры"));
+    maintenance_title.add_css_class("heading");
+    maintenance_title.set_xalign(0.0);
+    maintenance_title.set_hexpand(true);
+    maintenance.append(&maintenance_title);
+    maintenance.append(&install);
+    runner_page.append(&maintenance);
+
+    let compatibility = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    compatibility.add_css_class("settings-card");
+    let caption = gtk::Label::new(Some("Совместимость и производительность"));
+    caption.set_xalign(0.0);
+    caption.add_css_class("heading");
+    compatibility.append(&caption);
+    let wayland = gtk::CheckButton::with_label("Wayland в Wayland-сессии");
+    wayland.set_active(!settings.disable_wayland);
+    compatibility.append(&wayland);
+    let gamemode = gtk::CheckButton::with_label("GameMode");
+    gamemode.set_active(settings.gamemode);
+    compatibility.append(&gamemode);
+    let mangohud = gtk::CheckButton::with_label("MangoHud");
+    mangohud.set_active(settings.mangohud);
+    compatibility.append(&mangohud);
+    let fps_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    fps_row.append(&gtk::Label::new(Some("Лимит FPS · 0 без ограничения")));
+    let fps = gtk::SpinButton::with_range(0.0, 1000.0, 1.0);
+    fps.set_value(f64::from(settings.fps_limit));
+    fps_row.append(&fps);
+    compatibility.append(&fps_row);
+    add_settings_page(
+        &settings_pages,
+        "compatibility",
+        "Совместимость",
+        &compatibility,
+    );
+
+    let options_stack = gtk::Stack::new();
+    let arizona_flags = game_options(&options_stack, "arizona", &settings.arizona_flags);
+    let rodina_flags = game_options(&options_stack, "rodina", &settings.rodina_flags);
+    let project_options = gtk::Box::new(gtk::Orientation::Vertical, 9);
+    project_options.add_css_class("settings-card");
+    project_options.append(&options_stack);
+    add_settings_page(&settings_pages, "game", "Параметры игры", &project_options);
+    options_stack.set_visible_child_name(if settings.rodina { "rodina" } else { "arizona" });
+    rodina.connect_toggled(move |rodina| {
+        options_stack.set_visible_child_name(if rodina.is_active() {
+            "rodina"
+        } else {
+            "arizona"
+        });
+    });
+
+    let settings_status = gtk::Label::new(None);
+    settings_status.add_css_class("secondary-text");
+    settings_status.set_xalign(0.0);
+    settings_status.set_wrap(true);
+    settings_status.set_hexpand(true);
+    status
+        .bind_property("label", &settings_status, "label")
+        .sync_create()
+        .build();
+
+    let tools = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let save = gtk::Button::with_label("Сохранить настройки");
+    let log = gtk::Button::with_label("Открыть журнал");
+    save.add_css_class("suggested-action");
+    tools.append(&log);
+    tools.append(&save);
+    let settings_footer = gtk::Box::new(gtk::Orientation::Horizontal, 16);
+    settings_footer.add_css_class("settings-footer");
+    settings_footer.append(&settings_status);
+    settings_footer.append(&tools);
+    settings_layout.append(&settings_footer);
+
+    let fields = Rc::new(Fields {
+        runner: runner.clone(),
+        wine,
+        proton,
+        gamemode,
+        mangohud,
+        wayland: wayland.clone(),
+        fps,
+        nickname: nickname.clone(),
+        server,
+        rodina_server,
+        rodina,
+        arizona_flags,
+        rodina_flags,
+    });
+    build_menu(&menu_button, &window, &status, &fields);
+    let update_rows = move |runner: &gtk::DropDown| {
+        let proton = runner.selected() == 0;
+        proton_box.set_visible(proton);
+        wine_box.set_visible(!proton);
+        wayland.set_visible(proton);
+    };
+    update_rows(&runner);
+    runner.connect_selected_notify(update_rows);
+
+    let update_checks = start_update_checks(&fields.read());
+    // Refresh on project changes and when an installation finishes in another window.
+    let last_game_state = Rc::new(std::cell::Cell::new(None));
+    let refresh_game_state = {
+        let fields = Rc::downgrade(&fields);
+        let play = play.downgrade();
+        let status = status.downgrade();
+        let last_game_state = last_game_state.clone();
+        let update_checks = update_checks.clone();
+        move || {
+            let (Some(fields), Some(play), Some(status)) =
+                (fields.upgrade(), play.upgrade(), status.upgrade())
+            else {
+                return false;
+            };
+            if !play.is_sensitive() {
+                return true;
+            }
+            let rodina = fields.rodina.is_active();
+            let project = if rodina { "rodina" } else { "arizona" };
+            let installed = launch::installed_game(project).is_some();
+            let update = update_checks[usize::from(rodina)].get();
+            let state = Some((rodina, installed, update));
+            if last_game_state.replace(state) != state {
+                show_game_state(&play, &status, installed, update);
+            }
+            true
+        }
+    };
+    refresh_game_state();
+    if !startup_status.is_empty() {
+        status.set_text(&startup_status);
+    }
+    for option in fields.arizona_flags.iter().chain(&fields.rodina_flags) {
+        let fields = Rc::downgrade(&fields);
+        let status = status.downgrade();
+        option.connect_toggled(move |_| {
+            if let Some(fields) = fields.upgrade() {
+                if let Err(error) = fields.read().save() {
+                    if let Some(status) = status.upgrade() {
+                        status.set_text(&format!("Ошибка сохранения параметров: {error}"));
+                    }
+                }
+            }
+        });
+    }
+    fields.rodina.connect_toggled({
+        let refresh = refresh_game_state.clone();
+        move |_| {
+            refresh();
+        }
+    });
+    glib::timeout_add_local(Duration::from_secs(2), move || {
+        if refresh_game_state() {
+            glib::ControlFlow::Continue
+        } else {
+            glib::ControlFlow::Break
+        }
+    });
+
+    save.connect_clicked({
+        let fields = fields.clone();
+        let status = status.clone();
+        move |_| match fields.read().save() {
+            Ok(()) => status.set_text("Настройки сохранены."),
+            Err(error) => status.set_text(&format!("Ошибка сохранения: {error}")),
+        }
+    });
+    log.connect_clicked({
+        let status = status.clone();
+        move |_| open_path(&launch::log_path(), &status)
+    });
+    let reset_wine = Rc::new(std::cell::Cell::new(false));
+    let active_job = Rc::new(std::cell::RefCell::new(None::<(std::process::Child, bool)>));
+    window.connect_close_request({
+        let active_job = active_job.clone();
+        move |_| {
+            let mut active = active_job.borrow_mut();
+            if active.as_ref().is_some_and(|(_, downloading)| *downloading) {
+                if let Some((mut child, _)) = active.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+            glib::Propagation::Proceed
+        }
+    });
+    for (button, installing) in [(&play, false), (&install, true)] {
+        let fields = fields.clone();
+        let status = status.clone();
+        let play = play.downgrade();
+        let install = install.downgrade();
+        let settings_controls = controls.downgrade();
+        let save = save.downgrade();
+        let progress_bar = progress_bar.clone();
+        let last_game_state = last_game_state.clone();
+        let active_job = active_job.clone();
+        let reset_wine = reset_wine.clone();
+        let update_checks = update_checks.clone();
+        button.connect_clicked(move |_| {
+            let (Some(play), Some(install), Some(settings_controls), Some(save)) = (
+                play.upgrade(),
+                install.upgrade(),
+                settings_controls.upgrade(),
+                save.upgrade(),
+            ) else {
+                return;
+            };
+            let settings = fields.read();
+            let project = if settings.rodina { "rodina" } else { "arizona" };
+            let index = usize::from(settings.rodina);
+            let installed = launch::installed_game(project).is_some();
+            let update = update_checks[index].get();
+            if !installing && installed && update == UpdateState::Checking {
+                return;
+            }
+            let downloading = installing || !installed || update == UpdateState::Available;
+            let game_exit = (!downloading)
+                .then(|| launch::GameExitLog::capture(&launch::game_directory(project)));
+
+            let saved = settings.save();
+            let log_start = std::fs::metadata(launch::log_path()).map_or(0, |file| file.len());
+            let child = match settings.spawn(downloading, !downloading && reset_wine.replace(false))
+            {
+                Ok(child) => child,
+                Err(error) => {
+                    let mut message = format!("Ошибка запуска: {error}");
+                    if let Err(error) = saved {
+                        message.push_str(&format!("\nОшибка сохранения: {error}"));
+                    }
+                    status.set_text(&message);
+                    return;
+                }
+            };
+            *active_job.borrow_mut() = Some((child, downloading));
+            let note = saved
+                .err()
+                .map(|error| format!("\nОшибка сохранения: {error}"))
+                .unwrap_or_default();
+            let initial_status = if downloading {
+                "Подготовка загрузки…"
+            } else {
+                "Подготовка запуска…"
+            };
+            status.set_text(&format!("{initial_status}{note}"));
+            progress_bar.set_fraction(0.0);
+            progress_bar.set_visible(true);
+            play.set_label(if downloading {
+                "Загрузка…"
+            } else {
+                "Запуск…"
+            });
+            play.set_sensitive(false);
+            install.set_sensitive(false);
+            settings_controls.set_sensitive(false);
+            save.set_sensitive(false);
+
+            let status = status.clone();
+            let progress_bar = progress_bar.clone();
+            let fields = fields.clone();
+            let last_game_state = last_game_state.clone();
+            let active_job = active_job.clone();
+            let reset_wine = reset_wine.clone();
+            let update_checks = update_checks.clone();
+            glib::timeout_add_local(Duration::from_millis(300), move || {
+                let mut active = active_job.borrow_mut();
+                let Some((child, _)) = active.as_mut() else {
+                    return glib::ControlFlow::Break;
+                };
+                let outcome = child.try_wait();
+                if downloading && matches!(&outcome, Ok(Some(exit)) if exit.success()) {
+                    update_checks[index].set(UpdateState::Current);
+                }
+                let message = match outcome {
+                    Ok(None) => {
+                        let fraction =
+                            launch::winello_progress(log_start).and_then(|(stage, fraction)| {
+                                status.set_text(&format!("{stage}{note}"));
+                                fraction
+                            });
+                        if let Some(fraction) = fraction {
+                            progress_bar.set_fraction(fraction);
+                        } else {
+                            progress_bar.pulse();
+                        }
+                        return glib::ControlFlow::Continue;
+                    }
+                    Ok(Some(exit)) if exit.success() && downloading => "Файлы игры готовы".into(),
+                    Ok(Some(exit))
+                        if exit.code() == Some(9)
+                            && game_exit
+                                .as_ref()
+                                .is_some_and(launch::GameExitLog::clean_exit) =>
+                    {
+                        "Игра завершена.".into()
+                    }
+                    Ok(Some(exit)) if exit.success() => "Игра завершена.".into(),
+                    Ok(Some(exit)) if downloading => launch::download_error(log_start)
+                        .unwrap_or_else(|| {
+                            format!("Загрузка завершилась с ошибкой ({exit}). См. журнал.")
+                        }),
+                    Ok(Some(_)) if launch::wine_version_mismatch(log_start) => {
+                        reset_wine.set(true);
+                        "В префиксе работает wineserver другой версии. Нажми «Перезапустить Wine»."
+                            .into()
+                    }
+                    Ok(Some(exit)) if exit.code() == Some(3) => {
+                        "Игровые файлы не готовы. Нажми «Обновить».".into()
+                    }
+                    Ok(Some(exit)) => format!("Процесс завершился с ошибкой ({exit}). См. журнал."),
+                    Err(error) => format!("Ошибка проверки процесса: {error}"),
+                };
+                active.take();
+                status.set_text(&format!("{message}{note}"));
+                play.set_sensitive(true);
+                let current = if fields.rodina.is_active() {
+                    "rodina"
+                } else {
+                    "arizona"
+                };
+                let installed = launch::installed_game(current).is_some();
+                let update = update_checks[usize::from(fields.rodina.is_active())].get();
+                play.set_label(if !installed || update == UpdateState::Available {
+                    "Обновить"
+                } else if update == UpdateState::Checking {
+                    "Проверка…"
+                } else if reset_wine.get() {
+                    "Перезапустить Wine"
+                } else {
+                    "Играть"
+                });
+                last_game_state.set(Some((fields.rodina.is_active(), installed, update)));
+                progress_bar.set_visible(false);
+                install.set_sensitive(true);
+                settings_controls.set_sensitive(true);
+                save.set_sensitive(true);
+                glib::ControlFlow::Break
+            });
+        });
+    }
+
+    let css = gtk::CssProvider::new();
+    css.load_from_data(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(
+        &gtk::prelude::WidgetExt::display(&window),
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    window.present();
+}
+
+fn main() -> glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id("io.github.gadgetn1k.ArizonaLinuxLauncher")
+        .build();
+    app.connect_activate(build_ui);
+    app.run()
+}

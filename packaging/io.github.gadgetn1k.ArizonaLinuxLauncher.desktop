@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AGL Rust
+Comment=Linux launcher for Arizona RP and Rodina
+Comment[ru]=Лаунчер Arizona RP и Родины для Linux
+Exec=agl-rust
+Icon=applications-games
+Terminal=false
+Categories=Game;
+StartupNotify=true

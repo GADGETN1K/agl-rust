@@ -1,0 +1,141 @@
+"""Install or remove a mod using the helpers in game-download.py."""
+
+MOD_API = (
+    "https://api-samp.arizona-five.com/launcher/mods",
+    "https://arz-api-samp-reserve.s-amp.com/launcher/mods",
+)
+MOD_CDN = {
+    "arizona": (
+        "https://pc.az-ins.com/resource/mods",
+        "https://arz-pc.react-group.tech/resource/mods",
+    ),
+    "rodina": (
+        "https://pc.rod-ins.com/resource/mods",
+        "https://rod-pc.react-group.tech/resource/mods",
+    ),
+}
+
+
+def get_mod_files(project, mod_id):
+    for base in MOD_API:
+        try:
+            with request(f"{base}/{project}/{mod_id}") as response:
+                data = response.read(8 * BLOCK + 1)
+            if len(data) > 8 * BLOCK:
+                raise ValueError("манифест слишком большой")
+            entries = list(files(json.loads(data)))
+            if entries and len({dest for _, dest, _, _, _ in entries}) == len(entries):
+                return entries
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, http.client.HTTPException):
+            continue
+    raise RuntimeError("Не удалось получить манифест мода с официальных зеркал.")
+
+
+def checksum(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "md5").hexdigest()
+
+
+def restore_mod(root, record):
+    rows = json.loads((record / "files.json").read_text(encoding="utf-8"))
+    targets = []
+    for index, row in enumerate(rows):
+        target = destination(root, tuple(map(component, row["parts"])))
+        current = checksum(target) if target.is_file() else None
+        original = row["original"]
+        if current == original:
+            continue
+        if current not in (None, row["installed"]):
+            raise RuntimeError(f"Файл изменён после установки мода: {target.name}")
+        backup = record / "backup" / str(index)
+        if original is not None and (not backup.is_file() or checksum(backup) != original):
+            raise RuntimeError(f"Повреждена резервная копия: {target.name}")
+        targets.append((target, backup if original is not None else None))
+    for target, backup in targets:
+        if backup is None:
+            target.unlink(missing_ok=True)
+        else:
+            temporary = record / "restore"
+            shutil.copy2(backup, temporary)
+            temporary.replace(target)
+    shutil.rmtree(record)
+
+
+def install_mod(project, root, mod_id, record):
+    from tempfile import TemporaryDirectory
+
+    entries = get_mod_files(project, mod_id)
+    owned = mod_paths(root)
+    with TemporaryDirectory(prefix="pending-", dir=record.parent) as work:
+        staging = Path(work)
+        backup = staging / "backup"
+        backup.mkdir()
+        rows = []
+        targets = []
+        for index, (source, parts, size, digest, _) in enumerate(entries):
+            if parts in owned:
+                raise RuntimeError(f"Файл уже используется другим модом: {'/'.join(parts)}")
+            target = destination(root, parts)
+            if target.exists() and not target.is_file():
+                raise RuntimeError(f"Мод пытается заменить каталог: {target.name}")
+            path = "/".join(quote(part, safe="") for part in source)
+            temporary = staging / str(index)
+            for base in MOD_CDN[project]:
+                try:
+                    download(f"{base}/{mod_id}/{path}", temporary, size, digest, lambda _: None)
+                    break
+                except (OSError, http.client.HTTPException):
+                    continue
+            else:
+                raise RuntimeError(f"Не удалось скачать файл мода: {path}")
+            original = None
+            if target.is_file():
+                shutil.copy2(target, backup / str(index))
+                original = checksum(backup / str(index))
+            rows.append({"parts": parts, "original": original, "installed": digest})
+            targets.append(target)
+        (staging / "files.json").write_text(json.dumps(rows), encoding="utf-8")
+        staging.replace(record)
+        try:
+            for index, target in enumerate(targets):
+                (record / str(index)).replace(target)
+        except OSError:
+            restore_mod(root, record)
+            raise
+
+
+def change_mod(action, project, root, mod_id):
+    if project not in MOD_CDN or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", mod_id):
+        raise ValueError("Некорректный идентификатор мода")
+    if not root.is_dir() or root.is_symlink() or (root / ".arizona-updating").exists():
+        raise ValueError("Сборка ещё не готова")
+    locks = root / ".arizona-parts"
+    state = root / ".arizona-mods"
+    for folder in (locks, state):
+        if folder.is_symlink():
+            raise ValueError("Каталог состояния является символической ссылкой")
+        folder.mkdir(exist_ok=True)
+    fd = os.open(locks / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("Дождись завершения текущего обновления.") from None
+        record = state / ("mod-" + mod_id)
+        if record.is_symlink():
+            raise ValueError("Запись мода является символической ссылкой")
+        if action == "mod-install":
+            if record.exists():
+                raise RuntimeError("Этот мод уже установлен через лаунчер.")
+            install_mod(project, root, mod_id, record)
+        elif record.is_dir():
+            restore_mod(root, record)
+
+
+if __name__ == "__main__":
+    try:
+        action, project, directory, mod_id = sys.argv[1:]
+        change_mod(action, project, Path(directory), mod_id)
+    except (OSError, ValueError, RuntimeError) as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)

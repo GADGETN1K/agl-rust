@@ -1,0 +1,391 @@
+@define-color window_bg #13131b;
+@define-color surface #1c1c27;
+@define-color control #272836;
+@define-color hover #353749;
+@define-color outline #3d4051;
+@define-color text #edf2f2;
+@define-color muted #b4c0c6;
+@define-color disabled #8c999f;
+@define-color accent #a5de55;
+@define-color accent_hover #b9ee71;
+@define-color accent_pressed #8bc443;
+@define-color accent_ink #172113;
+
+.app-shell {
+  background: @window_bg;
+  color: @text;
+}
+.app-shell headerbar {
+  background: @surface;
+  color: @text;
+  box-shadow: none;
+  border-bottom: 1px solid @outline;
+}
+.app-shell button,
+.app-shell entry,
+.app-shell spinbutton {
+  background: @control;
+  color: @text;
+  border: 1px solid @outline;
+  border-radius: 9px;
+  min-height: 34px;
+  box-shadow: none;
+}
+.app-shell button { padding: 3px 12px; }
+.app-shell button:hover { background: @hover; }
+.app-shell button:focus-visible,
+.app-shell entry:focus-visible,
+.app-shell spinbutton:focus-within {
+  outline: 2px solid @accent;
+  outline-offset: -2px;
+}
+.app-shell button:disabled {
+  background: @surface;
+  color: @disabled;
+  border-color: @outline;
+}
+.app-shell button.suggested-action,
+.app-shell button.play {
+  background: @accent;
+  color: @accent_ink;
+  border-color: transparent;
+  font-weight: 800;
+}
+.app-shell button.suggested-action:hover,
+.app-shell button.play:hover { background: @accent_hover; }
+.app-shell button.suggested-action:active,
+.app-shell button.play:active { background: @accent_pressed; }
+.app-shell button.suggested-action:disabled,
+.app-shell button.play:disabled {
+  background: @control;
+  color: @disabled;
+  border-color: @outline;
+}
+.app-shell button.link { color: @text; }
+.app-shell button.link:hover { color: @accent_hover; }
+.app-shell checkbutton check {
+  background: @control;
+  border: 1px solid @outline;
+  border-radius: 5px;
+}
+.app-shell checkbutton check:checked {
+  background: @accent;
+  color: @accent_ink;
+  border-color: @accent;
+}
+.app-shell popover > contents {
+  background: @surface;
+  color: @text;
+  border: 1px solid @outline;
+  border-radius: 12px;
+}
+.app-shell headerbar windowcontrols button {
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.app-shell headerbar windowcontrols button:hover { background: @hover; }
+
+.stage {
+  background: linear-gradient(90deg, @window_bg 1%, rgba(19, 19, 27, .93) 25%, rgba(19, 19, 27, .48) 52%, transparent 78%),
+              linear-gradient(0deg, @window_bg 1%, transparent 44%);
+  padding: 28px 32px;
+}
+.game-title {
+  color: @text;
+  font-size: 64px;
+  font-weight: 900;
+  letter-spacing: -2px;
+}
+.game-subtitle {
+  color: @accent;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 7px;
+}
+.app-shell .project-tabs button {
+  min-width: 62px;
+  min-height: 34px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  color: @muted;
+  font-weight: 700;
+}
+.app-shell .project-tabs button:hover { color: @text; }
+.app-shell .project-tabs button:checked {
+  color: @text;
+  box-shadow: inset 0 -2px @accent;
+}
+.app-shell headerbar entry.nickname {
+  min-height: 32px;
+  border-radius: 7px;
+  padding: 0 9px;
+}
+.launch-bar, .settings-card {
+  background: @surface;
+  border: 1px solid @outline;
+  border-radius: 14px;
+}
+.launch-bar { padding: 12px; }
+.app-shell .launch-bar button { min-height: 42px; }
+.app-shell .launch-bar .play { min-width: 216px; }
+.connection .server-picker > button { min-width: 178px; }
+.launch-status { color: @muted; padding: 0 6px; }
+.launch-bar progressbar trough {
+  background: @outline;
+  border: 0;
+  border-radius: 4px;
+  min-height: 4px;
+}
+.launch-bar progressbar progress {
+  background: @accent;
+  border: 0;
+  border-radius: 4px;
+  min-height: 4px;
+}
+
+.settings-content { padding: 24px; }
+.settings-card { padding: 16px; }
+.game-options checkbutton { padding: 3px 0; }
+.menu-items { padding: 4px; }
+.app-shell .menu-items button.flat {
+  background: transparent;
+  border-color: transparent;
+}
+.app-shell .menu-items button.flat:hover { background: @hover; }
+.app-shell .heading, .news-heading { font-size: 15px; font-weight: 750; }
+.app-shell .secondary-text { color: @muted; }
+.app-shell .news-heading { color: @text; }
+.app-shell .news-card { padding: 0; }
+.app-shell .news-card:hover { border-color: @accent; }
+.news-card overlay, .mod-thumbnail { border-radius: 8px; }
+.news-caption {
+  color: @text;
+  background: linear-gradient(0deg, @window_bg, rgba(19, 19, 27, .82) 68%, transparent);
+  padding: 16px 9px 8px;
+  font-weight: 700;
+}
+
+.app-shell .settings-navigation {
+  background: @window_bg;
+  border-right: 1px solid @outline;
+  min-width: 154px;
+  padding: 14px 10px;
+}
+.settings-navigation list { background: transparent; color: @text; }
+.app-shell .settings-navigation row {
+  background: transparent;
+  border-radius: 8px;
+  margin-bottom: 4px;
+  padding: 8px 11px;
+}
+.app-shell .settings-navigation row:hover { background: @hover; }
+.app-shell .settings-navigation row:selected {
+  background: @control;
+  color: @accent;
+  box-shadow: inset 2px 0 @accent;
+}
+.settings-footer {
+  background: @surface;
+  border-top: 1px solid @outline;
+  padding: 12px 20px;
+}
+.mod-grid flowboxchild { padding: 0; }
+.mod-thumbnail { background: @control; }
+
+.app-shell .window-actions button,
+.app-shell .window-actions button:hover,
+.app-shell .window-actions button:active {
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.app-shell .window-actions button { color: @muted; }
+.app-shell .window-actions button:hover,
+.app-shell .window-actions button:focus-visible { color: @text; }
+.app-shell .window-actions button:active { color: @accent; }
+.app-shell .window-actions .close-window:hover,
+.app-shell .window-actions .close-window:active { color: #ff8291; }
+.window-actions separator {
+  background: @outline;
+  min-height: 15px;
+  min-width: 1px;
+  margin: 0 5px;
+}
+.settings-row { min-height: 38px; }
+.app-shell .browse-button {
+  min-width: 38px;
+  padding: 0;
+}
+.online-count {
+  color: @text;
+  font-size: 24px;
+  font-weight: 750;
+}
+
+.game-overview { margin-top: 32px; }
+.news-cover-frame { min-width: 192px; min-height: 106px; }
+.app-shell.wide .stage { padding: 38px 56px; }
+.app-shell.wide .game-overview { margin-top: 44px; }
+.app-shell.wide .game-title { font-size: 80px; }
+.app-shell.wide .online-count { font-size: 30px; }
+.app-shell.wide .news-cover-frame { min-width: 248px; min-height: 137px; }
+.app-shell.wide .news-caption { font-size: 15px; }
+.app-shell.wide .launch-bar button { min-height: 48px; }
+.app-shell.wide .launch-bar .play { min-width: 260px; }
+
+.app-shell.narrow .stage { padding: 20px; }
+.app-shell.narrow .game-overview { margin-top: 16px; }
+.app-shell.narrow .game-title { font-size: 48px; }
+.app-shell.narrow .news-cover-frame { min-width: 160px; min-height: 88px; }
+.app-shell.narrow .launch-bar .play { min-width: 124px; }
+.app-shell.narrow .connection .server-picker > button { min-width: 122px; }
+
+.app-shell.short .stage { padding-top: 14px; padding-bottom: 14px; }
+.app-shell.short .game-overview { margin-top: 8px; }
+.app-shell.short .game-title { font-size: 48px; }
+.app-shell.short .news-cover-frame { min-height: 84px; }
+
+.main-shell headerbar {
+  border-bottom: 0;
+  background: linear-gradient(90deg, @window_bg, @surface 100%);
+  padding: 3px 32px;
+}
+.main-shell.wide headerbar { padding-left: 56px; padding-right: 56px; }
+.main-shell.narrow headerbar { padding-left: 20px; padding-right: 20px; }
+.main-shell headerbar entry.nickname image { color: @muted; }
+.main-shell headerbar entry.nickname {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 0 -1px @outline;
+}
+.main-shell headerbar entry.nickname:focus-within { box-shadow: inset 0 -1px @accent; }
+
+.main-shell .resource-actions button,
+.main-shell .resource-actions button.link {
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: @text;
+  font-weight: 650;
+}
+.main-shell .resource-actions button label {
+  color: @text;
+  text-decoration-line: none;
+}
+.main-shell .resource-actions button:hover label,
+.main-shell .resource-actions button:focus-visible label { color: @accent; }
+.main-shell .resource-actions button:disabled label { color: @disabled; }
+
+.main-shell .news-card,
+.main-shell .news-card:hover {
+  border: 0;
+  background: transparent;
+}
+.main-shell .news-card:hover { box-shadow: 0 2px 0 @accent; }
+
+.main-shell .launch-bar {
+  padding: 10px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.main-shell .launch-status { padding: 0; }
+.main-shell .launch-bar .connection button,
+.main-shell .launch-bar .play {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.main-shell .launch-bar .connection button {
+  color: @text;
+  box-shadow: inset 0 -1px @outline;
+}
+.main-shell .launch-bar .connection button:hover {
+  color: @accent_hover;
+  box-shadow: inset 0 -1px @accent;
+}
+.main-shell .launch-bar .play {
+  color: @accent;
+  box-shadow: inset 0 -2px @accent;
+  font-size: 19px;
+  min-width: 154px;
+}
+.main-shell .launch-bar .play:hover,
+.main-shell .launch-bar .play:active,
+.main-shell .launch-bar .play:disabled { background: transparent; }
+.main-shell .launch-bar .play:hover,
+.main-shell .launch-bar .play:focus-visible {
+  color: @accent_hover;
+  box-shadow: inset 0 -3px @accent_hover;
+}
+.main-shell .launch-bar .play:disabled {
+  color: @disabled;
+  box-shadow: inset 0 -1px @outline;
+}
+.main-shell.wide .launch-bar .play { min-width: 185px; }
+.main-shell.narrow .launch-bar .play { min-width: 110px; }
+
+.mods-shell headerbar {
+  background: linear-gradient(90deg, @window_bg, @surface 100%);
+  border: 0;
+  padding: 3px 20px;
+}
+.mods-content { padding: 20px 24px; }
+.mods-shell .mod-card { padding: 0 0 4px; }
+.mods-shell button.mod-action,
+.mods-shell button.mod-action:hover,
+.mods-shell button.mod-action:active,
+.mods-shell button.mod-action:disabled {
+  min-height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: @muted;
+  font-weight: 700;
+}
+.mods-shell button.mod-action:hover { color: #ff8291; }
+.mods-shell button.mod-action.suggested-action { color: @accent; }
+.mods-shell button.mod-action.suggested-action:hover {
+  color: @accent_hover;
+  box-shadow: inset 0 -1px @accent_hover;
+}
+.mods-shell button.mod-action:disabled { color: @disabled; }
+
+.app-shell .server-popup > contents {
+  padding: 10px;
+  background: @surface;
+  border: 1px solid @outline;
+  border-radius: 10px;
+}
+.app-shell .server-popup searchentry {
+  min-height: 34px;
+  padding: 0 8px;
+  background: @control;
+  color: @text;
+  border: 1px solid @outline;
+  border-radius: 7px;
+}
+.server-list {
+  background: transparent;
+  color: @text;
+}
+.app-shell .server-list row { background: transparent; border-radius: 6px; }
+.app-shell .server-list row:hover,
+.app-shell .server-list row:focus-visible { background: @hover; }
+.server-row { padding: 6px 8px; }
+.server-row image { min-width: 24px; }
+.server-name { font-weight: 700; }
+.server-badge, .server-check { color: @accent; font-size: 11px; }
