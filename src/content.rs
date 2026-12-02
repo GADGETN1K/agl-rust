@@ -332,10 +332,15 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                 } else {
                     ""
                 });
-            } else if let Some((id, (title, description))) =
+            } else if let Some((id, title, author, description)) =
                 line.strip_prefix("mod\t").and_then(|line| {
-                    let (id, body) = line.split_once('\t')?;
-                    Some((id, body.split_once('\t')?))
+                    let mut fields = line.splitn(4, '\t');
+                    Some((
+                        fields.next()?,
+                        fields.next()?,
+                        fields.next()?,
+                        fields.next()?,
+                    ))
                 })
             {
                 let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -365,6 +370,14 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                 title.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 title.set_max_width_chars(23);
                 body.append(&title);
+                if !author.is_empty() {
+                    let author = gtk::Label::new(Some(&format!("Автор · {author}")));
+                    author.add_css_class("secondary-text");
+                    author.set_xalign(0.0);
+                    author.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                    author.set_max_width_chars(25);
+                    body.append(&author);
+                }
                 if !description.is_empty() {
                     let description = gtk::Label::new(Some(description));
                     description.add_css_class("secondary-text");

@@ -70,7 +70,8 @@ elif kind == "mods":
             continue
         seen.add(key)
         description = line(entry.get("shortDescription") or entry.get("description"))
-        print(f"mod\t{key}\t{title}\t{description[:240]}", flush=True)
+        author = line(entry.get("author"))
+        print(f"mod\t{key}\t{title}\t{author}\t{description[:240]}", flush=True)
         image = str(entry.get("image") or entry.get("imageUrl") or "").strip()
         if image:
             covers[index] = urljoin(base, image)

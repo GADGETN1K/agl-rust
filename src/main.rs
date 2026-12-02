@@ -2,6 +2,7 @@ mod content;
 mod fonts;
 mod launch;
 mod server_picker;
+mod storage;
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -20,8 +21,8 @@ struct Fields {
     mangohud: gtk::CheckButton,
     wayland: gtk::CheckButton,
     fps: gtk::SpinButton,
-    arizona_root: gtk::Entry,
-    rodina_root: gtk::Entry,
+    arizona_root: std::cell::RefCell<String>,
+    rodina_root: std::cell::RefCell<String>,
     discord_bridge: gtk::CheckButton,
     nickname: gtk::Entry,
     server: Rc<ServerPicker>,
@@ -46,8 +47,8 @@ impl Fields {
             disable_wayland: !self.wayland.is_active(),
             fps_limit: self.fps.value_as_int() as u32,
             games_root: String::new(),
-            arizona_root: self.arizona_root.text().trim().to_owned(),
-            rodina_root: self.rodina_root.text().trim().to_owned(),
+            arizona_root: self.arizona_root.borrow().clone(),
+            rodina_root: self.rodina_root.borrow().clone(),
             discord_bridge: self.discord_bridge.is_active(),
             nickname: self.nickname.text().into(),
             server: self.server.active_id().unwrap_or_default(),
@@ -55,6 +56,14 @@ impl Fields {
             rodina: self.rodina.is_active(),
             arizona_flags: selected_flags(&self.arizona_flags),
             rodina_flags: selected_flags(&self.rodina_flags),
+        }
+    }
+
+    fn set_storage(&self, rodina: bool, path: String) {
+        if rodina {
+            self.rodina_root.replace(path);
+        } else {
+            self.arizona_root.replace(path);
         }
     }
 }
@@ -278,10 +287,11 @@ fn mount_folders() -> Vec<std::path::PathBuf> {
     folders
 }
 
-async fn choose_download_folder(
+async fn choose_storage_folder(
     window: &gtk::Window,
     settings: &Settings,
     project: &str,
+    accept: &str,
 ) -> Option<std::path::PathBuf> {
     let title = if project == "rodina" {
         "Выбери диск или папку для Родины"
@@ -294,7 +304,7 @@ async fn choose_download_folder(
         gtk::FileChooserAction::SelectFolder,
         &[
             ("Отмена", gtk::ResponseType::Cancel),
-            ("Скачать сюда", gtk::ResponseType::Accept),
+            (accept, gtk::ResponseType::Accept),
         ],
     );
     dialog.set_modal(true);
@@ -1039,40 +1049,9 @@ fn build_ui(app: &gtk::Application) {
     maintenance_title.add_css_class("heading");
     maintenance_title.set_xalign(0.0);
     maintenance.append(&maintenance_title);
-    let storage_pages = gtk::Stack::new();
-    let arizona_storage = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let rodina_storage = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let arizona_root = path_row(
-        &arizona_storage,
-        &preferences,
-        "Папка сборки",
-        &settings.arizona_root,
-        "Пусто — найти установку",
-        folder,
-    );
-    let rodina_root = path_row(
-        &rodina_storage,
-        &preferences,
-        "Папка сборки",
-        &settings.rodina_root,
-        "Пусто — найти установку",
-        folder,
-    );
-    storage_pages.add_named(&arizona_storage, Some("arizona"));
-    storage_pages.add_named(&rodina_storage, Some("rodina"));
-    storage_pages.set_visible_child_name(if settings.rodina { "rodina" } else { "arizona" });
-    rodina.connect_toggled({
-        let storage_pages = storage_pages.clone();
-        move |tab| {
-            storage_pages.set_visible_child_name(if tab.is_active() { "rodina" } else { "arizona" })
-        }
-    });
-    maintenance.append(&storage_pages);
-    let storage_hint = gtk::Label::new(Some("Сборка хранится в подпапке выбранного проекта."));
-    storage_hint.add_css_class("secondary-text");
-    storage_hint.set_xalign(0.0);
-    storage_hint.set_wrap(true);
-    maintenance.append(&storage_hint);
+    let storage_action = gtk::Button::with_label("Выбрать диск");
+    storage_action.set_halign(gtk::Align::Start);
+    maintenance.append(&storage_action);
     maintenance.append(&install);
     runner_page.append(&maintenance);
 
@@ -1156,8 +1135,8 @@ fn build_ui(app: &gtk::Application) {
         mangohud,
         wayland: wayland.clone(),
         fps,
-        arizona_root,
-        rodina_root,
+        arizona_root: std::cell::RefCell::new(settings.arizona_root.clone()),
+        rodina_root: std::cell::RefCell::new(settings.rodina_root.clone()),
         discord_bridge,
         nickname: nickname.clone(),
         server,
@@ -1185,6 +1164,7 @@ fn build_ui(app: &gtk::Application) {
         let status = status.downgrade();
         let last_game_state = last_game_state.clone();
         let update_checks = update_checks.clone();
+        let storage_action = storage_action.downgrade();
         move || {
             let (Some(fields), Some(play), Some(status)) =
                 (fields.upgrade(), play.upgrade(), status.upgrade())
@@ -1197,6 +1177,13 @@ fn build_ui(app: &gtk::Application) {
             let rodina = fields.rodina.is_active();
             let project = if rodina { "rodina" } else { "arizona" };
             let installed = launch::installed_game(project).is_some();
+            if let Some(action) = storage_action.upgrade() {
+                action.set_label(if installed {
+                    "Переместить сборку"
+                } else {
+                    "Выбрать диск"
+                });
+            }
             let update = update_checks[usize::from(rodina)].get();
             let state = Some((rodina, installed, update));
             if last_game_state.replace(state) != state {
@@ -1264,6 +1251,128 @@ fn build_ui(app: &gtk::Application) {
         }
     });
     let choosing_folder = Rc::new(std::cell::Cell::new(false));
+    storage_action.connect_clicked({
+        let preferences = preferences.downgrade();
+        let fields = fields.clone();
+        let status = status.clone();
+        let play = play.downgrade();
+        let install = install.downgrade();
+        let last_game_state = last_game_state.clone();
+        let choosing_folder = choosing_folder.clone();
+        let active_job = active_job.clone();
+        let update_checks = update_checks.clone();
+        move |button| {
+            if choosing_folder.get() || active_job.borrow().is_some() {
+                return;
+            }
+            let Some(parent) = preferences.upgrade() else {
+                return;
+            };
+            let settings = fields.read();
+            let project = if settings.rodina { "rodina" } else { "arizona" };
+            let source = settings.installed_game(project);
+            let accept = if source.is_some() {
+                "Переместить сюда"
+            } else {
+                "Выбрать диск"
+            };
+            choosing_folder.set(true);
+            let choosing_folder = choosing_folder.clone();
+            let fields = fields.clone();
+            let status = status.clone();
+            let play = play.clone();
+            let install = install.clone();
+            let last_game_state = last_game_state.clone();
+            let button = button.downgrade();
+            let update_checks = update_checks.clone();
+            glib::MainContext::default().spawn_local(async move {
+                let Some(folder) = choose_storage_folder(&parent, &settings, project, accept).await
+                else {
+                    choosing_folder.set(false);
+                    return;
+                };
+                let Some(path) = folder.to_str().map(str::to_owned) else {
+                    choosing_folder.set(false);
+                    status.set_text("Путь к диску должен быть в UTF-8.");
+                    return;
+                };
+                let is_rodina = settings.rodina;
+                let save_location = move || {
+                    let mut current = fields.read();
+                    current.rodina = is_rodina;
+                    let root = if is_rodina {
+                        &mut current.rodina_root
+                    } else {
+                        &mut current.arizona_root
+                    };
+                    root.clone_from(&path);
+                    current.save().map_err(|error| error.to_string())?;
+                    fields.set_storage(is_rodina, path.clone());
+                    Ok::<_, String>(())
+                };
+                let Some(source) = source else {
+                    choosing_folder.set(false);
+                    match save_location() {
+                        Ok(()) => {
+                            update_checks[usize::from(is_rodina)].set(UpdateState::Unavailable);
+                            last_game_state.set(None);
+                            status.set_text("Диск для сборки выбран.");
+                        }
+                        Err(error) => {
+                            status.set_text(&format!("Не удалось сохранить путь: {error}"))
+                        }
+                    }
+                    return;
+                };
+                let receiver = storage::move_game(source, folder.join(project));
+                for control in [&play, &install, &button] {
+                    if let Some(control) = control.upgrade() {
+                        control.set_sensitive(false);
+                    }
+                }
+                status.set_text("Копирование сборки на выбранный диск…");
+                let mut save_error = None;
+                glib::timeout_add_local(Duration::from_millis(150), move || {
+                    let message = match receiver.try_recv() {
+                        Ok(storage::MoveEvent::Copied(decision)) => {
+                            if play.upgrade().is_none() {
+                                let _ = decision.send(false);
+                                return glib::ControlFlow::Break;
+                            }
+                            let result = save_location();
+                            let _ = decision.send(result.is_ok());
+                            save_error = result.err();
+                            if save_error.is_none() {
+                                status.set_text("Новый путь сохранён. Удаление старой копии…");
+                            }
+                            return glib::ControlFlow::Continue;
+                        }
+                        Ok(storage::MoveEvent::Finished(Ok(()))) => match &save_error {
+                            Some(error) => {
+                                format!("Новый путь не сохранён. Обе копии на месте. {error}")
+                            }
+                            None => "Сборка перенесена.".into(),
+                        },
+                        Ok(storage::MoveEvent::Finished(Err(error))) => error,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            return glib::ControlFlow::Continue
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            "Перенос прерван.".into()
+                        }
+                    };
+                    choosing_folder.set(false);
+                    for control in [&play, &install, &button] {
+                        if let Some(control) = control.upgrade() {
+                            control.set_sensitive(true);
+                        }
+                    }
+                    status.set_text(&message);
+                    glib::ControlFlow::Break
+                });
+            });
+        }
+    });
     for (button, installing) in [(&play, false), (&install, true)] {
         let fields = fields.clone();
         let status = status.clone();
@@ -1444,17 +1553,21 @@ fn build_ui(app: &gtk::Application) {
                 let fields = request_fields.clone();
                 let start = start.clone();
                 glib::MainContext::default().spawn_local(async move {
-                    let chosen = choose_download_folder(&parent, &settings, project).await;
+                    let chosen =
+                        choose_storage_folder(&parent, &settings, project, "Скачать сюда").await;
                     choosing_folder.set(false);
                     if let Some(folder) = chosen {
                         let mut settings = settings;
-                        let (entry, destination) = if settings.rodina {
-                            (&fields.rodina_root, &mut settings.rodina_root)
-                        } else {
-                            (&fields.arizona_root, &mut settings.arizona_root)
+                        let Some(path) = folder.to_str().map(str::to_owned) else {
+                            return;
                         };
-                        *destination = folder.to_string_lossy().into_owned();
-                        entry.set_text(destination);
+                        let destination = if settings.rodina {
+                            &mut settings.rodina_root
+                        } else {
+                            &mut settings.arizona_root
+                        };
+                        destination.clone_from(&path);
+                        fields.set_storage(settings.rodina, path);
                         start(settings, true);
                     }
                 });
