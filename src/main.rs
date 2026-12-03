@@ -1853,16 +1853,23 @@ fn build_ui(app: &gtk::Application) {
             let settings = request_fields.read();
             let project = if settings.rodina { "rodina" } else { "arizona" };
             let installed = settings.installed_game(project).is_some();
+            let game_directory = settings.game_directory(project);
+            let missing_prefix = !settings.prefix_override.is_empty()
+                && settings
+                    .prefix_directory()
+                    .try_exists()
+                    .is_ok_and(|exists| !exists);
+            let reselect_disk =
+                missing_prefix && game_directory.parent().is_some_and(std::path::Path::is_dir);
             let update = request_checks[usize::from(settings.rodina)].get();
-            if !installing && installed && update == UpdateState::Checking {
+            if !reselect_disk && !installing && installed && update == UpdateState::Checking {
                 return;
             }
             let downloading = installing || !installed || update == UpdateState::Available;
-            let has_partial_download = settings
-                .game_directory(project)
-                .join(".arizona-parts")
-                .is_dir();
-            if !installed && !settings.has_saved_game_root(project) && !has_partial_download {
+            let has_partial_download = game_directory.join(".arizona-parts").is_dir();
+            if reselect_disk
+                || (!installed && !settings.has_saved_game_root(project) && !has_partial_download)
+            {
                 let Some(parent) = picker_parent.upgrade() else {
                     return;
                 };
@@ -1872,8 +1879,12 @@ fn build_ui(app: &gtk::Application) {
                 let start = start.clone();
                 let status = request_status.clone();
                 glib::MainContext::default().spawn_local(async move {
-                    let chosen =
-                        choose_storage_folder(&parent, &settings, project, "Скачать сюда").await;
+                    let accept = if downloading {
+                        "Скачать сюда"
+                    } else {
+                        "Выбрать диск"
+                    };
+                    let chosen = choose_storage_folder(&parent, &settings, project, accept).await;
                     choosing_folder.set(false);
                     if let Some(folder) = chosen {
                         let mut settings = settings;
@@ -1881,8 +1892,9 @@ fn build_ui(app: &gtk::Application) {
                             return;
                         };
                         let default_prefix = settings.prefix_directory();
-                        if settings.prefix_override.is_empty()
-                            && !default_prefix.join("system.reg").is_file()
+                        if reselect_disk
+                            || (settings.prefix_override.is_empty()
+                                && !default_prefix.join("system.reg").is_file())
                         {
                             let prefix = folder.join("agl-rust-prefix");
                             if let Err(error) = std::fs::create_dir(&prefix) {
@@ -1903,7 +1915,8 @@ fn build_ui(app: &gtk::Application) {
                         };
                         destination.clone_from(&path);
                         fields.set_storage(settings.rodina, path);
-                        start(settings, true);
+                        let downloading = downloading || settings.installed_game(project).is_none();
+                        start(settings, downloading);
                     }
                 });
             } else {
