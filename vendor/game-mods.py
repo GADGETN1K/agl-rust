@@ -1,5 +1,11 @@
 """Install or remove a mod using the helpers in game-download.py."""
 
+import stat
+import zipfile
+
+ARZMARKET_ID = "community-arzmarket"
+ARZMARKET_ARCHIVE = "https://raw.githubusercontent.com/FREYM1337/forumnick/main/ArzMarketInstaller/cache.zip"
+
 MOD_API = (
     "https://api-samp.arizona-five.com/launcher/mods",
     "https://arz-api-samp-reserve.s-amp.com/launcher/mods",
@@ -89,14 +95,56 @@ def check_mod_dependencies(root, entries):
             raise RuntimeError(f"Для этого мода нужен {names[loader]}. Сначала установи его для этой сборки.")
 
 
+def stage_arzmarket(root, staging):
+    if not loader_installed(root, "moonloader"):
+        raise RuntimeError("Для ArzMarket нужен MoonLoader. Установи его во вкладке «Каталог».")
+    archive = staging / "arzmarket.zip"
+    with request(ARZMARKET_ARCHIVE) as response, archive.open("wb") as file:
+        while chunk := response.read(BLOCK):
+            if file.tell() + len(chunk) > 128 * BLOCK:
+                raise ValueError("Архив ArzMarket слишком большой.")
+            file.write(chunk)
+    try:
+        with zipfile.ZipFile(archive) as package:
+            members = package.infolist()
+            if len(members) > 4096 or sum(item.file_size for item in members) > 256 * BLOCK:
+                raise ValueError("Распакованный архив ArzMarket слишком большой.")
+            entries = []
+            seen = set()
+            for item in members:
+                if item.orig_filename != item.filename:
+                    raise ValueError("Недопустимый путь в архиве ArzMarket.")
+                parts = tuple(map(component, item.filename.removesuffix("/").split("/")))
+                mode = stat.S_IFMT(item.external_attr >> 16)
+                if item.is_dir() and mode in (0, stat.S_IFDIR):
+                    continue
+                key = tuple(part.casefold() for part in parts)
+                if mode not in (0, stat.S_IFREG) or key in seen:
+                    raise ValueError("Архив ArzMarket содержит ссылку или повторяющийся путь.")
+                seen.add(key)
+                target = staging / str(len(entries))
+                with package.open(item) as source, target.open("wb") as file:
+                    shutil.copyfileobj(source, file, BLOCK)
+                entries.append((parts, parts, item.file_size, checksum(target), "file"))
+            if not any(len(path) > 1 and path[0] == "moonloader" and path[-1].endswith(".lua")
+                       for path in seen):
+                raise ValueError("В архиве отсутствует скрипт ArzMarket для MoonLoader.")
+            return entries
+    except (zipfile.BadZipFile, NotImplementedError) as error:
+        raise ValueError("Не удалось распаковать архив ArzMarket.") from error
+    finally:
+        archive.unlink(missing_ok=True)
+
+
 def install_mod(project, root, mod_id, record):
     from tempfile import TemporaryDirectory
 
-    entries = get_mod_files(project, mod_id)
-    check_mod_dependencies(root, entries)
+    unofficial = mod_id == ARZMARKET_ID
     owned = mod_paths(root)
     with TemporaryDirectory(prefix="pending-", dir=record.parent) as work:
         staging = Path(work)
+        entries = stage_arzmarket(root, staging) if unofficial else get_mod_files(project, mod_id)
+        check_mod_dependencies(root, entries)
         backup = staging / "backup"
         backup.mkdir()
         rows = []
@@ -107,16 +155,17 @@ def install_mod(project, root, mod_id, record):
             target = destination(root, parts)
             if target.exists() and not target.is_file():
                 raise RuntimeError(f"Мод пытается заменить каталог: {target.name}")
-            path = "/".join(quote(part, safe="") for part in source)
-            temporary = staging / str(index)
-            for base in MOD_CDN[project]:
-                try:
-                    download(f"{base}/{mod_id}/{path}", temporary, size, digest, lambda _: None)
-                    break
-                except (OSError, http.client.HTTPException):
-                    continue
-            else:
-                raise RuntimeError(f"Не удалось скачать файл мода: {path}")
+            if not unofficial:
+                path = "/".join(quote(part, safe="") for part in source)
+                temporary = staging / str(index)
+                for base in MOD_CDN[project]:
+                    try:
+                        download(f"{base}/{mod_id}/{path}", temporary, size, digest, lambda _: None)
+                        break
+                    except (OSError, http.client.HTTPException):
+                        continue
+                else:
+                    raise RuntimeError(f"Не удалось скачать файл мода: {path}")
             original = None
             if target.is_file():
                 shutil.copy2(target, backup / str(index))
@@ -136,6 +185,8 @@ def install_mod(project, root, mod_id, record):
 def change_mod(action, project, root, mod_id):
     if project not in MOD_CDN or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", mod_id):
         raise ValueError("Некорректный идентификатор мода")
+    if mod_id == ARZMARKET_ID and project != "arizona":
+        raise ValueError("ArzMarket доступен только для Arizona PC.")
     if not root.is_dir() or root.is_symlink() or (root / ".arizona-updating").exists():
         raise ValueError("Сборка ещё не готова")
     locks = root / ".arizona-parts"
@@ -165,6 +216,6 @@ if __name__ == "__main__" and sys.argv[1] in ("mod-install", "mod-remove"):
     try:
         action, project, directory, mod_id = sys.argv[1:]
         change_mod(action, project, Path(directory), mod_id)
-    except (OSError, ValueError, RuntimeError) as error:
+    except (OSError, ValueError, RuntimeError, http.client.HTTPException) as error:
         print(error, file=sys.stderr)
         sys.exit(1)

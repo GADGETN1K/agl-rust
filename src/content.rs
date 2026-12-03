@@ -284,6 +284,54 @@ impl ModCard {
     }
 }
 
+fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
+    const ID: &str = "community-arzmarket";
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    page.set_margin_top(12);
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    card.add_css_class("settings-card");
+    let title = gtk::Label::new(Some("ArzMarket"));
+    title.add_css_class("heading");
+    title.set_xalign(0.0);
+    card.append(&title);
+    let description = gtk::Label::new(Some(
+        "Скрипт FREYM1337 для рынка Arizona PC. После установки введи /crr в чате игры.",
+    ));
+    description.add_css_class("secondary-text");
+    description.set_xalign(0.0);
+    description.set_wrap(true);
+    card.append(&description);
+    let cleanup = gtk::Label::new(Some(
+        "Если пользуешься официальным лаунчером Arizona, отключи в нём «Автоочистку» перед установкой.",
+    ));
+    cleanup.add_css_class("secondary-text");
+    cleanup.set_xalign(0.0);
+    cleanup.set_wrap(true);
+    card.append(&cleanup);
+    let status = gtk::Label::new(None);
+    status.add_css_class("secondary-text");
+    status.set_wrap(true);
+    status.set_xalign(0.0);
+    let install = mod_button("arizona", directory, ID, &status);
+    install.set_halign(gtk::Align::Start);
+    card.append(&install);
+    let link = gtk::LinkButton::with_label(
+        "https://arzmarket.featurebase.app/en/help/articles/5468043-ustanovka-skripta",
+        "Инструкция автора",
+    );
+    link.set_halign(gtk::Align::Start);
+    card.append(&link);
+    page.append(&card);
+    page.append(&status);
+    let state = ModCard {
+        picture: glib::WeakRef::new(),
+        button: install.downgrade(),
+        record: directory.join(".arizona-mods").join(format!("mod-{ID}")),
+        requires: Some(2),
+    };
+    (page, state)
+}
+
 pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
     let Some(directory) = crate::launch::installed_game(project) else {
         return;
@@ -337,8 +385,25 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
         let directory = directory.clone();
         move |_| crate::open_path(&directory, &status)
     });
-    content.append(&status);
-    content.append(&scroll);
+    let catalog_page = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    catalog_page.append(&status);
+    catalog_page.append(&scroll);
+    let unofficial = if project == "arizona" {
+        let pages = gtk::Stack::new();
+        pages.set_vexpand(true);
+        pages.add_titled(&catalog_page, Some("catalog"), "Каталог");
+        let (page, state) = arzmarket_page(&directory);
+        pages.add_titled(&page, Some("community"), "Неофициальные");
+        let tabs = gtk::StackSwitcher::new();
+        tabs.set_stack(Some(&pages));
+        tabs.set_halign(gtk::Align::Start);
+        content.append(&tabs);
+        content.append(&pages);
+        Some(state)
+    } else {
+        content.append(&catalog_page);
+        None
+    };
     dialog.set_child(Some(&content));
     dialog.present();
 
@@ -382,6 +447,9 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
 
     let mut cards = Vec::<ModCard>::new();
     let mut loaders = installed_loaders(&directory);
+    if let Some(card) = &unofficial {
+        card.refresh_action(loaders);
+    }
     let mut next_loader_check = std::time::Instant::now();
     let mut finished = false;
     let mut catalog_ready = false;
@@ -395,7 +463,7 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
             let current = installed_loaders(&directory);
             if current != loaders {
                 loaders = current;
-                for card in &cards {
+                for card in cards.iter().chain(unofficial.iter()) {
                     card.refresh_action(loaders);
                 }
             }
