@@ -820,13 +820,10 @@ fn update_plasma_icon(is_rodina: bool) -> Result<(), Box<dyn std::error::Error>>
     const GROUP: &str = "Desktop Entry";
     const DEFAULT_ICON: &str = "io.github.gadgetn1k.ArizonaLinuxLauncher";
     let icon_path = project_logo_path(is_rodina);
-    let icon = if is_rodina {
-        let Some(path) = icon_path.to_str().filter(|_| icon_path.is_file()) else {
-            return Ok(());
-        };
-        path
-    } else {
-        DEFAULT_ICON
+    let icon = match icon_path.to_str().filter(|_| icon_path.is_file()) {
+        Some(path) => path,
+        None if is_rodina => return Ok(()),
+        None => DEFAULT_ICON,
     };
 
     let applications = glib::user_data_dir().join("applications");
