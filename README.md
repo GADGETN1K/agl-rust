@@ -6,6 +6,9 @@ AGL Rust развивается как некоммерческий проект
 
 **Платформа — Linux x86_64.** AGL Rust разрабатывается только для Linux. Релизы для Windows и macOS не планируются.
 
+- **Windows** — используй [официальный лаунчер Arizona Games](https://arizona-rp.com/#how-to-play).
+- **macOS** — AGL Rust эту платформу не поддерживает. Arizona Games упоминает Parallels Desktop как возможный способ запуска Windows-версии, но не гарантирует её работоспособность. [Системные требования Arizona Online](https://chatwoot.arizona-rp.com/hc/arizona-rp/articles/1740176007-).
+
 ## Загрузка и установка
 
 На странице [релизов GitHub](https://github.com/GADGETN1K/agl-rust/releases) открой раздел **Assets** и выбери файл для своей системы. Команды ниже выполняются в папке с загруженным файлом.
