@@ -1,6 +1,6 @@
 [package]
 name = "agl-rust"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Неофициальный Linux-лаунчер Arizona RP и Родины"
 repository = "https://github.com/GADGETN1K/agl-rust"

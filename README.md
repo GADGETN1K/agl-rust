@@ -15,19 +15,19 @@ AGL Rust развивается как некоммерческий проект
 
 | Система | Файл релиза | Команда |
 | --- | --- | --- |
-| Arch Linux и CachyOS | `agl-rust-0.1.0-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./agl-rust-0.1.0-1-x86_64.pkg.tar.zst` |
-| Debian и Ubuntu | `agl-rust_0.1.0_amd64.deb` | `sudo apt install ./agl-rust_0.1.0_amd64.deb` |
-| Fedora и совместимые системы | `agl-rust-0.1.0-1.x86_64.rpm` | `sudo dnf install ./agl-rust-0.1.0-1.x86_64.rpm` |
+| Arch Linux и CachyOS | `agl-rust-0.1.1-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./agl-rust-0.1.1-1-x86_64.pkg.tar.zst` |
+| Debian и Ubuntu | `agl-rust_0.1.1_amd64.deb` | `sudo apt install ./agl-rust_0.1.1_amd64.deb` |
+| Fedora и совместимые системы | `agl-rust-0.1.1-1.x86_64.rpm` | `sudo dnf install ./agl-rust-0.1.1-1.x86_64.rpm` |
 
 Установленные пакеты добавляют **AGL Rust** в меню приложений.
 
 ### Переносная версия
 
-Скачай `agl-rust-0.1.0-linux-x86_64.tar.gz` из **Assets**, распакуй и запусти:
+Скачай `agl-rust-0.1.1-linux-x86_64.tar.gz` из **Assets**, распакуй и запусти:
 
 ```bash
-tar -xzf agl-rust-0.1.0-linux-x86_64.tar.gz
-./agl-rust-0.1.0-linux-x86_64/agl-rust
+tar -xzf agl-rust-0.1.1-linux-x86_64.tar.gz
+./agl-rust-0.1.1-linux-x86_64/agl-rust
 ```
 
 Переносной версии нужны GTK 4.8+, Fontconfig, Python 3.11+ и Bash. Для запуска игры установи Wine или `umu-run` с Proton. GameMode и MangoHud можно добавить по желанию.
@@ -67,6 +67,6 @@ cargo build --release --locked
 
 `packaging/build.sh` создаёт пакеты в `dist/`. Для RPM нужен `rpmbuild`, для переносного архива — `gzip`. Для сборки одного формата передай `deb`, `rpm` или `tar`. Для пакета pacman запусти `packaging/build.sh arch` на Arch Linux или CachyOS с установленной группой `base-devel`.
 
-GitHub Actions собирает бинарник на Debian 12 и упаковывает его в DEB, RPM, пакет pacman и переносной архив. При пуше тега вида `v0.1.0` workflow сверяет версию с `Cargo.toml` и публикует файлы с `SHA256SUMS`. Текст релиза берётся из [истории изменений](CHANGELOG.md).
+GitHub Actions собирает бинарник на Debian 12 и упаковывает его в DEB, RPM, пакет pacman и переносной архив. При пуше тега вида `v0.1.1` workflow сверяет версию с `Cargo.toml` и публикует файлы с `SHA256SUMS`. Текст релиза берётся из [истории изменений](CHANGELOG.md).
 
 В интерфейс встроен [Roboto 2](https://github.com/googlefonts/roboto-2) под лицензией [Apache 2.0](vendor/roboto/LICENSE).
