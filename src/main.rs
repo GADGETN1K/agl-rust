@@ -362,12 +362,12 @@ async fn choose_storage_folder(
 
     let mounts = mount_folders();
     let mut destinations = Vec::new();
-    let directory = if project == "prefix"
-        || !settings.prefix_override.is_empty() && !settings.has_saved_game_root(project)
-    {
-        settings.prefix_directory()
+    let prefix = settings.prefix_directory();
+    let game_directory = settings.game_directory(project);
+    let directory = if project == "prefix" || game_directory.starts_with(&prefix) {
+        prefix
     } else {
-        settings.game_directory(project)
+        game_directory
     };
     if let Some(folder) = directory.parent().filter(|path| path.is_dir()) {
         if folder != glib::home_dir() && !mounts.iter().any(|(_, path)| path == folder) {
@@ -1952,13 +1952,19 @@ fn build_ui(app: &gtk::Application) {
             let project = if settings.rodina { "rodina" } else { "arizona" };
             let installed = settings.installed_game(project).is_some();
             let game_directory = settings.game_directory(project);
+            let prefix = settings.prefix_directory();
+            let prefix_selected = if settings.prefix_override.is_empty() {
+                prefix.join("system.reg").is_file()
+            } else {
+                prefix.is_dir()
+            };
             let missing_prefix = !settings.prefix_override.is_empty()
-                && settings
-                    .prefix_directory()
-                    .try_exists()
-                    .is_ok_and(|exists| !exists);
-            let reselect_disk =
-                missing_prefix && game_directory.parent().is_some_and(std::path::Path::is_dir);
+                && prefix.try_exists().is_ok_and(|exists| !exists);
+            let reselect_disk = missing_prefix
+                && [prefix.parent(), game_directory.parent()]
+                    .into_iter()
+                    .flatten()
+                    .any(std::path::Path::is_dir);
             let update = request_checks[usize::from(settings.rodina)].get();
             if !reselect_disk && !installing && installed && update == UpdateState::Checking {
                 return;
@@ -1966,7 +1972,10 @@ fn build_ui(app: &gtk::Application) {
             let downloading = installing || !installed || update == UpdateState::Available;
             let has_partial_download = game_directory.join(".arizona-parts").is_dir();
             if reselect_disk
-                || (!installed && !settings.has_saved_game_root(project) && !has_partial_download)
+                || (!installed
+                    && !prefix_selected
+                    && !settings.has_saved_game_root(project)
+                    && !has_partial_download)
             {
                 let Some(parent) = picker_parent.upgrade() else {
                     return;
@@ -1986,33 +1995,36 @@ fn build_ui(app: &gtk::Application) {
                     choosing_folder.set(false);
                     if let Some(folder) = chosen {
                         let mut settings = settings;
-                        let Some(path) = folder.to_str().map(str::to_owned) else {
+                        if folder.to_str().is_none() {
+                            status.set_text("Путь к диску должен быть в UTF-8.");
                             return;
-                        };
-                        let default_prefix = settings.prefix_directory();
-                        if reselect_disk
-                            || (settings.prefix_override.is_empty()
-                                && !default_prefix.join("system.reg").is_file())
-                        {
-                            let prefix = folder.join("agl-rust-prefix");
-                            if let Err(error) = std::fs::create_dir(&prefix) {
-                                status.set_text(&format!(
-                                    "Не удалось создать папку Wine-префикса: {error}"
-                                ));
-                                return;
-                            }
-                            settings.prefix_override = prefix.to_string_lossy().into_owned();
-                            fields
-                                .prefix_override
-                                .replace(settings.prefix_override.clone());
                         }
-                        let destination = if settings.rodina {
-                            &mut settings.rodina_root
-                        } else {
-                            &mut settings.arizona_root
-                        };
-                        destination.clone_from(&path);
-                        fields.set_storage(settings.rodina, path);
+                        let target = folder.join("agl-rust-prefix");
+                        if let Err(error) = std::fs::create_dir(&target) {
+                            status.set_text(&format!(
+                                "Не удалось создать папку Wine-префикса: {error}"
+                            ));
+                            return;
+                        }
+                        if let Err(error) = settings.relocate_prefix(&prefix, &target) {
+                            status.set_text(&error.to_string());
+                            return;
+                        }
+                        // Reuse a previous download if the same storage directory was selected.
+                        if game_directory.parent() != Some(folder.as_path())
+                            || !game_directory.is_dir()
+                        {
+                            if settings.rodina {
+                                settings.rodina_root.clear();
+                            } else {
+                                settings.arizona_root.clear();
+                            }
+                        }
+                        fields.set_storage(false, settings.arizona_root.clone());
+                        fields.set_storage(true, settings.rodina_root.clone());
+                        fields
+                            .prefix_override
+                            .replace(settings.prefix_override.clone());
                         let downloading = downloading || settings.installed_game(project).is_none();
                         start(settings, downloading);
                     }

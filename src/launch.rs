@@ -289,6 +289,9 @@ impl Settings {
         } else {
             &self.arizona_flags
         };
+        if !self.prefix_override.is_empty() && !self.prefix_directory().is_dir() {
+            return Err("Папка Wine-префикса недоступна. Проверь диск.".into());
+        }
         let directory = self.game_directory(project);
         if install {
             let variant = graphics_variant(flags);
@@ -303,9 +306,6 @@ impl Settings {
                 .arg(&directory)
                 .arg(variant);
             return spawn_logged(command, "Загрузка игровых файлов");
-        }
-        if !self.prefix_override.is_empty() && !self.prefix_directory().is_dir() {
-            return Err("Перенесённый Wine-префикс недоступен. Проверь диск.".into());
         }
         let mut command = winello_command()?;
         if !self.prefix_override.is_empty() {
@@ -612,6 +612,10 @@ fn original_prefix() -> PathBuf {
 }
 
 fn auto_game_directory(project: &str, prefix: &Path) -> PathBuf {
+    let bundled = prefix.join("agl-games").join(project);
+    if bundled.is_dir() {
+        return bundled;
+    }
     let path = winello_config_path();
     let config = fs::read_to_string(&path).unwrap_or_default();
     let managed = path.with_file_name("games").join(project);
@@ -648,7 +652,7 @@ fn auto_game_directory(project: &str, prefix: &Path) -> PathBuf {
                 ),
             )
         })
-        .unwrap_or(managed)
+        .unwrap_or(bundled)
 }
 
 pub fn installed_game(project: &str) -> Option<PathBuf> {
