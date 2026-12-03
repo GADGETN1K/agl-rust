@@ -337,28 +337,70 @@ impl ModCard {
     }
 }
 
-fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
-    const ID: &str = "community-arzmarket";
-    let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    page.set_margin_top(12);
-    let card = gtk::Box::new(gtk::Orientation::Horizontal, 16);
-    card.add_css_class("settings-card");
-    let preview = gtk::Overlay::new();
-    preview.add_css_class("mod-thumbnail");
-    preview.set_overflow(gtk::Overflow::Hidden);
-    preview.set_valign(gtk::Align::Start);
+fn mod_card(title: &str, author: &str, description: &str) -> (gtk::Box, gtk::Picture) {
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    card.add_css_class("mod-card");
+    let cover = gtk::Picture::new();
+    cover.set_content_fit(gtk::ContentFit::Cover);
+
+    let thumbnail = gtk::Overlay::new();
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    frame.set_size_request(240, 135);
+    frame.set_size_request(180, 132);
     let placeholder = gtk::Image::from_icon_name("image-x-generic-symbolic");
     placeholder.set_pixel_size(28);
     placeholder.set_vexpand(true);
     placeholder.set_valign(gtk::Align::Center);
     frame.append(&placeholder);
-    preview.set_child(Some(&frame));
-    let picture = gtk::Picture::new();
-    picture.set_content_fit(gtk::ContentFit::Cover);
-    preview.add_overlay(&picture);
-    card.append(&preview);
+    thumbnail.set_child(Some(&frame));
+    thumbnail.add_css_class("mod-thumbnail");
+    thumbnail.set_overflow(gtk::Overflow::Hidden);
+    thumbnail.set_valign(gtk::Align::Center);
+    thumbnail.add_overlay(&cover);
+    card.append(&thumbnail);
+
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    body.set_hexpand(true);
+    body.set_vexpand(true);
+    let title = gtk::Label::new(Some(title));
+    title.add_css_class("heading");
+    title.set_xalign(0.0);
+    title.set_wrap(true);
+    title.set_lines(2);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.set_max_width_chars(23);
+    body.append(&title);
+    if !author.is_empty() {
+        let author = gtk::Label::new(Some(&format!("Автор · {author}")));
+        author.add_css_class("secondary-text");
+        author.set_xalign(0.0);
+        author.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        author.set_max_width_chars(25);
+        body.append(&author);
+    }
+    if !description.is_empty() {
+        let description = gtk::Label::new(Some(description));
+        description.add_css_class("secondary-text");
+        description.set_xalign(0.0);
+        description.set_wrap(true);
+        description.set_lines(3);
+        description.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        description.set_max_width_chars(25);
+        body.append(&description);
+    }
+    card.append(&body);
+    (card, cover)
+}
+
+fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
+    const ID: &str = "community-arzmarket";
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    let (card, picture) = mod_card(
+        "ArzMarket",
+        "FREYM1337",
+        "Скрипт для рынка Arizona PC. После установки введи /crr в чате игры.",
+    );
+    card.set_halign(gtk::Align::Start);
+    card.set_width_request(264);
     request("arzmarket-cover", "arizona", {
         let picture = picture.downgrade();
         move |path| {
@@ -370,19 +412,6 @@ fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
         }
     });
 
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    body.set_hexpand(true);
-    let title = gtk::Label::new(Some("ArzMarket"));
-    title.add_css_class("heading");
-    title.set_xalign(0.0);
-    body.append(&title);
-    let description = gtk::Label::new(Some(
-        "Скрипт FREYM1337 для рынка Arizona PC. После установки введи /crr в чате игры.",
-    ));
-    description.add_css_class("secondary-text");
-    description.set_xalign(0.0);
-    description.set_wrap(true);
-    body.append(&description);
     let shared_install = directory
         .parent()
         .filter(|path| path.ends_with("bin"))
@@ -399,13 +428,13 @@ fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
     cleanup.set_active(!shared_install);
     cleanup.set_sensitive(shared_install);
     if shared_install {
-        body.append(&cleanup);
+        card.append(&cleanup);
     }
     let hint = gtk::Label::new(None);
     hint.add_css_class("secondary-text");
     hint.set_wrap(true);
     hint.set_xalign(0.0);
-    body.append(&hint);
+    card.append(&hint);
     let status = gtk::Label::new(None);
     status.add_css_class("secondary-text");
     status.set_wrap(true);
@@ -414,10 +443,11 @@ fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
     let auto_cleanup = crate::launch::Settings::load().is_ok_and(|settings| settings.auto_cleanup);
     let install = mod_button("arizona", directory, ID, &status, auto_cleanup);
     install.set_halign(gtk::Align::Start);
-    body.append(&install);
-    card.append(&body);
-    page.append(&card);
+    card.append(&install);
+    status.set_visible(false);
+    status.connect_label_notify(|label| label.set_visible(!label.label().is_empty()));
     page.append(&status);
+    page.append(&card);
     let state = ModCard {
         picture: glib::WeakRef::new(),
         button: install.downgrade(),
@@ -624,56 +654,7 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                     ))
                 })
             {
-                let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
-                card.add_css_class("mod-card");
-                let cover = gtk::Picture::new();
-                cover.set_content_fit(gtk::ContentFit::Cover);
-
-                let thumbnail = gtk::Overlay::new();
-                let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                frame.set_size_request(180, 132);
-                let placeholder = gtk::Image::from_icon_name("image-x-generic-symbolic");
-                placeholder.set_pixel_size(28);
-                placeholder.set_vexpand(true);
-                placeholder.set_valign(gtk::Align::Center);
-                frame.append(&placeholder);
-                thumbnail.set_child(Some(&frame));
-                thumbnail.add_css_class("mod-thumbnail");
-                thumbnail.set_overflow(gtk::Overflow::Hidden);
-                thumbnail.set_valign(gtk::Align::Center);
-                thumbnail.add_overlay(&cover);
-                card.append(&thumbnail);
-
-                let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
-                body.set_hexpand(true);
-                body.set_vexpand(true);
-                let title = gtk::Label::new(Some(title));
-                title.add_css_class("heading");
-                title.set_xalign(0.0);
-                title.set_wrap(true);
-                title.set_lines(2);
-                title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                title.set_max_width_chars(23);
-                body.append(&title);
-                if !author.is_empty() {
-                    let author = gtk::Label::new(Some(&format!("Автор · {author}")));
-                    author.add_css_class("secondary-text");
-                    author.set_xalign(0.0);
-                    author.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                    author.set_max_width_chars(25);
-                    body.append(&author);
-                }
-                if !description.is_empty() {
-                    let description = gtk::Label::new(Some(description));
-                    description.add_css_class("secondary-text");
-                    description.set_xalign(0.0);
-                    description.set_wrap(true);
-                    description.set_lines(3);
-                    description.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                    description.set_max_width_chars(25);
-                    body.append(&description);
-                }
-                card.append(&body);
+                let (card, cover) = mod_card(title, author, description);
                 let action = mod_button(project, &directory, id, &status, false);
                 action.set_halign(gtk::Align::Start);
                 let record = directory.join(".arizona-mods").join(format!("mod-{id}"));
