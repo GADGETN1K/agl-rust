@@ -1704,7 +1704,7 @@ fn build_ui(app: &gtk::Application) {
                 .game_directory(project)
                 .join(".arizona-parts")
                 .is_dir();
-            if !installed && !has_partial_download {
+            if !installed && !settings.has_saved_game_root(project) && !has_partial_download {
                 let Some(parent) = picker_parent.upgrade() else {
                     return;
                 };

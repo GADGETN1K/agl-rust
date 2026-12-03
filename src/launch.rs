@@ -238,6 +238,10 @@ impl Settings {
         Ok(())
     }
 
+    pub fn has_saved_game_root(&self, project: &str) -> bool {
+        Path::new(self.game_root(project)).is_absolute()
+    }
+
     pub fn game_directory(&self, project: &str) -> PathBuf {
         let root = Path::new(self.game_root(project));
         if root.is_absolute() {
