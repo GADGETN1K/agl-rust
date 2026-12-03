@@ -613,24 +613,7 @@ fn build_menu(
                             .comments("Независимый неофициальный лаунчер Arizona RP и Родины для Linux.")
                             .copyright("Права на названия, значки и игровые материалы принадлежат их правообладателям.")
                             .build();
-                        let is_rodina = fields.rodina.is_active();
-                        let logo_path = if is_rodina {
-                            launch::config_path().with_file_name("official-theme").join("rodina-logo.png")
-                        } else {
-                            glib::user_data_dir().join(
-                                "icons/hicolor/256x256/apps/io.github.gadgetn1k.ArizonaLinuxLauncher.png",
-                            )
-                        };
-                        let logo = gtk::gdk::Texture::from_filename(logo_path).ok().or_else(|| {
-                            if is_rodina {
-                                None
-                            } else {
-                                let bundled = glib::Bytes::from_static(include_bytes!(
-                                    "../packaging/io.github.gadgetn1k.ArizonaLinuxLauncher.png"
-                                ));
-                                gtk::gdk::Texture::from_bytes(&bundled).ok()
-                            }
-                        });
+                        let logo = project_logo(fields.rodina.is_active());
                         about.set_logo(logo.as_ref());
                         about.add_credit_section(
                             "Вопросы об использовании материалов",
@@ -786,6 +769,37 @@ fn refresh_servers(views: &[(&str, &Rc<ServerPicker>, &gtk::Label)]) {
         }
         glib::ControlFlow::Continue
     });
+}
+
+fn project_logo(is_rodina: bool) -> Option<gtk::gdk::Texture> {
+    let path = if is_rodina {
+        launch::config_path()
+            .with_file_name("official-theme")
+            .join("rodina-logo.png")
+    } else {
+        glib::user_data_dir()
+            .join("icons/hicolor/256x256/apps/io.github.gadgetn1k.ArizonaLinuxLauncher.png")
+    };
+    if let Ok(pixbuf) = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 128, 128, true) {
+        return Some(gtk::gdk::Texture::for_pixbuf(&pixbuf));
+    }
+    if is_rodina {
+        return None;
+    }
+    gtk::gdk::Texture::from_bytes(&glib::Bytes::from_static(include_bytes!(
+        "../packaging/io.github.gadgetn1k.ArizonaLinuxLauncher.png"
+    )))
+    .ok()
+}
+
+fn update_window_icon(window: &gtk::ApplicationWindow, is_rodina: bool) {
+    if let Some(toplevel) = window
+        .surface()
+        .and_then(|surface| surface.downcast::<gtk::gdk::Toplevel>().ok())
+    {
+        let logo = project_logo(is_rodina);
+        toplevel.set_icon_list(logo.as_slice());
+    }
 }
 
 fn official_art(project: &str) -> Option<[gtk::gdk::Texture; 2]> {
@@ -1129,6 +1143,7 @@ fn build_ui(app: &gtk::Application) {
     });
 
     let refresh_themes = {
+        let window = window.downgrade();
         let rodina = rodina.downgrade();
         let artwork = artwork.downgrade();
         let foreground = foreground.downgrade();
@@ -1141,6 +1156,7 @@ fn build_ui(app: &gtk::Application) {
                 std::thread::spawn(move || {
                     let _ = sender.send(official_art_bytes(project, true).is_some());
                 });
+                let window = window.clone();
                 let rodina = rodina.clone();
                 let artwork = artwork.clone();
                 let foreground = foreground.clone();
@@ -1152,6 +1168,9 @@ fn build_ui(app: &gtk::Application) {
                     };
                     match receiver.try_recv() {
                         Ok(true) if rodina.is_active() == (project == "rodina") => {
+                            if let Some(window) = window.upgrade() {
+                                update_window_icon(&window, rodina.is_active());
+                            }
                             if let Some([background, characters]) = official_art(project) {
                                 artwork.set_paintable(Some(&background));
                                 foreground.set_paintable(Some(&characters));
@@ -1178,6 +1197,7 @@ fn build_ui(app: &gtk::Application) {
             let is_rodina = tab.is_active();
             if let Some(window) = window.upgrade() {
                 set_project_theme(&window, is_rodina);
+                update_window_icon(&window, is_rodina);
             }
             let project = if is_rodina { "rodina" } else { "arizona" };
             servers.set_visible_child_name(project);
@@ -1199,6 +1219,14 @@ fn build_ui(app: &gtk::Application) {
     };
     update_project(&rodina);
     rodina.connect_toggled(update_project.clone());
+    window.connect_map({
+        let rodina = rodina.downgrade();
+        move |window| {
+            if let Some(rodina) = rodina.upgrade() {
+                update_window_icon(window, rodina.is_active());
+            }
+        }
+    });
     stage.append(&game);
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
