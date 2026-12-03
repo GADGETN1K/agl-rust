@@ -1,4 +1,4 @@
-"""Copy a game or Wine prefix to another disk, then wait for the settings commit."""
+"""Copy a Wine prefix and its games to another disk, then wait for the settings commit."""
 
 from contextlib import ExitStack
 import fcntl
@@ -95,12 +95,12 @@ def copy(source, destination, links, staging, copies):
                 break
 
 
-def move(source, target, prefix=False, extra_games=()):
+def move(source, target, extra_games=()):
     target = target.parent.resolve(strict=True) / target.name
     if target.exists() or target.is_symlink():
         raise ValueError(f"В выбранной папке уже есть {target.name}.")
 
-    inputs = [(source, Path("."), prefix)]
+    inputs = [(source, Path("."), True)]
     for game in extra_games:
         if game.name not in ("arizona", "rodina"):
             raise ValueError("Неизвестная папка сборки.")
@@ -148,7 +148,7 @@ def move(source, target, prefix=False, extra_games=()):
 
 def main():
     try:
-        move(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3] == "prefix", map(Path, sys.argv[4:]))
+        move(Path(sys.argv[1]), Path(sys.argv[2]), map(Path, sys.argv[3:]))
     except (OSError, ValueError, RuntimeError) as error:
         print(error, file=sys.stderr, flush=True)
         sys.exit(1)

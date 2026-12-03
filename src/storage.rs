@@ -8,10 +8,9 @@ pub enum MoveEvent {
     Finished(Result<(), String>),
 }
 
-pub fn relocate(
+pub fn relocate_prefix(
     source: PathBuf,
     target: PathBuf,
-    prefix: bool,
     extra_games: Vec<PathBuf>,
 ) -> Receiver<MoveEvent> {
     let (events, receiver) = mpsc::channel();
@@ -21,7 +20,6 @@ pub fn relocate(
                 .args(["-I", "-c", include_str!("../vendor/game-move.py")])
                 .arg(source)
                 .arg(target)
-                .arg(if prefix { "prefix" } else { "game" })
                 .args(extra_games)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())

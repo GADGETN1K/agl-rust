@@ -1058,9 +1058,6 @@ fn build_ui(app: &gtk::Application) {
     maintenance_title.add_css_class("heading");
     maintenance_title.set_xalign(0.0);
     maintenance.append(&maintenance_title);
-    let storage_action = gtk::Button::with_label("Выбрать диск");
-    storage_action.set_halign(gtk::Align::Start);
-    maintenance.append(&storage_action);
     let prefix_action = gtk::Button::with_label("Переместить префикс и сборки");
     prefix_action.set_halign(gtk::Align::Start);
     maintenance.append(&prefix_action);
@@ -1177,7 +1174,6 @@ fn build_ui(app: &gtk::Application) {
         let status = status.downgrade();
         let last_game_state = last_game_state.clone();
         let update_checks = update_checks.clone();
-        let storage_action = storage_action.downgrade();
         move || {
             let (Some(fields), Some(play), Some(status)) =
                 (fields.upgrade(), play.upgrade(), status.upgrade())
@@ -1190,13 +1186,6 @@ fn build_ui(app: &gtk::Application) {
             let rodina = fields.rodina.is_active();
             let project = if rodina { "rodina" } else { "arizona" };
             let installed = launch::installed_game(project).is_some();
-            if let Some(action) = storage_action.upgrade() {
-                action.set_label(if installed {
-                    "Переместить сборку"
-                } else {
-                    "Выбрать диск"
-                });
-            }
             let update = update_checks[usize::from(rodina)].get();
             let state = Some((rodina, installed, update));
             if last_game_state.replace(state) != state {
@@ -1264,190 +1253,128 @@ fn build_ui(app: &gtk::Application) {
         }
     });
     let choosing_folder = Rc::new(std::cell::Cell::new(false));
-    for (action, prefix) in [(&storage_action, false), (&prefix_action, true)] {
-        action.connect_clicked({
-            let preferences = preferences.downgrade();
+    prefix_action.connect_clicked({
+        let preferences = preferences.downgrade();
+        let fields = fields.clone();
+        let status = status.clone();
+        let play = play.downgrade();
+        let install = install.downgrade();
+        let choosing_folder = choosing_folder.clone();
+        let active_job = active_job.clone();
+        move |button| {
+            if choosing_folder.get() || active_job.borrow().is_some() {
+                return;
+            }
+            let Some(parent) = preferences.upgrade() else {
+                return;
+            };
+            let settings = fields.read();
+            let source = settings.prefix_directory();
+            if !source.join("system.reg").is_file() || !source.join("drive_c").is_dir() {
+                status.set_text("Wine-префикс недоступен. Проверь диск или сначала запусти игру.");
+                return;
+            }
+            choosing_folder.set(true);
+            let choosing_folder = choosing_folder.clone();
             let fields = fields.clone();
             let status = status.clone();
-            let play = play.downgrade();
-            let install = install.downgrade();
-            let last_game_state = last_game_state.clone();
-            let choosing_folder = choosing_folder.clone();
-            let active_job = active_job.clone();
-            let update_checks = update_checks.clone();
-            move |button| {
-                if choosing_folder.get() || active_job.borrow().is_some() {
+            let play = play.clone();
+            let install = install.clone();
+            let button = button.downgrade();
+            glib::MainContext::default().spawn_local(async move {
+                let Some(folder) =
+                    choose_storage_folder(&parent, &settings, "prefix", "Переместить сюда").await
+                else {
+                    choosing_folder.set(false);
+                    return;
+                };
+                if folder.to_str().is_none() {
+                    choosing_folder.set(false);
+                    status.set_text("Путь к диску должен быть в UTF-8.");
                     return;
                 }
-                let Some(parent) = preferences.upgrade() else {
-                    return;
-                };
-                let settings = fields.read();
-                let project = if settings.rodina { "rodina" } else { "arizona" };
-                let source = if prefix {
-                    let directory = settings.prefix_directory();
-                    if !directory.join("system.reg").is_file()
-                        || !directory.join("drive_c").is_dir()
-                    {
-                        status.set_text(
-                            "Wine-префикс недоступен. Проверь диск или сначала запусти игру.",
-                        );
-                        return;
+                let target = folder.join("agl-rust-prefix");
+                let old = source.canonicalize().unwrap_or_else(|_| source.clone());
+                let extra_games: Vec<_> = ["arizona", "rodina"]
+                    .into_iter()
+                    .filter_map(|project| settings.installed_game(project))
+                    .filter(|game| {
+                        !game
+                            .canonicalize()
+                            .unwrap_or_else(|_| game.clone())
+                            .starts_with(&old)
+                    })
+                    .collect();
+                let move_arizona = extra_games.iter().any(|game| game.ends_with("arizona"));
+                let move_rodina = extra_games.iter().any(|game| game.ends_with("rodina"));
+                let receiver =
+                    storage::relocate_prefix(source.clone(), target.clone(), extra_games);
+                let save_location = move || {
+                    let mut current = fields.read();
+                    current
+                        .relocate_prefix(&source, &target)
+                        .map_err(|error| error.to_string())?;
+                    let game_root = target.join("agl-games").to_string_lossy().into_owned();
+                    if move_arizona {
+                        current.arizona_root.clone_from(&game_root);
                     }
-                    Some(directory)
-                } else {
-                    settings.installed_game(project)
+                    if move_rodina {
+                        current.rodina_root = game_root;
+                    }
+                    current.save().map_err(|error| error.to_string())?;
+                    fields.set_storage(false, current.arizona_root);
+                    fields.set_storage(true, current.rodina_root);
+                    fields.prefix_override.replace(current.prefix_override);
+                    Ok::<_, String>(())
                 };
-                let storage_kind = if prefix { "prefix" } else { project };
-                let accept = if source.is_some() {
-                    "Переместить сюда"
-                } else {
-                    "Выбрать диск"
-                };
-                choosing_folder.set(true);
-                let choosing_folder = choosing_folder.clone();
-                let fields = fields.clone();
-                let status = status.clone();
-                let play = play.clone();
-                let install = install.clone();
-                let last_game_state = last_game_state.clone();
-                let button = button.downgrade();
-                let update_checks = update_checks.clone();
-                glib::MainContext::default().spawn_local(async move {
-                    let Some(folder) =
-                        choose_storage_folder(&parent, &settings, storage_kind, accept).await
-                    else {
-                        choosing_folder.set(false);
-                        return;
-                    };
-                    let Some(path) = folder.to_str().map(str::to_owned) else {
-                        choosing_folder.set(false);
-                        status.set_text("Путь к диску должен быть в UTF-8.");
-                        return;
-                    };
-                    let is_rodina = settings.rodina;
-                    let target = folder.join(if prefix { "agl-rust-prefix" } else { project });
-                    let prefix_paths = source
-                        .as_ref()
-                        .filter(|_| prefix)
-                        .map(|old| (old.clone(), target.clone()));
-                    let extra_games: Vec<_> = prefix_paths
-                        .as_ref()
-                        .into_iter()
-                        .flat_map(|(old, _)| {
-                            let old = old.canonicalize().unwrap_or_else(|_| old.clone());
-                            ["arizona", "rodina"]
-                                .into_iter()
-                                .filter_map(|project| settings.installed_game(project))
-                                .filter(move |game| {
-                                    !game
-                                        .canonicalize()
-                                        .unwrap_or_else(|_| game.clone())
-                                        .starts_with(&old)
-                                })
-                        })
-                        .collect();
-                    let move_arizona = extra_games.iter().any(|game| game.ends_with("arizona"));
-                    let move_rodina = extra_games.iter().any(|game| game.ends_with("rodina"));
-                    let save_location = move || {
-                        let mut current = fields.read();
-                        current.rodina = is_rodina;
-                        if let Some((old, new)) = &prefix_paths {
-                            current
-                                .relocate_prefix(old, new)
-                                .map_err(|error| error.to_string())?;
-                            let game_root = new.join("agl-games").to_string_lossy().into_owned();
-                            if move_arizona {
-                                current.arizona_root.clone_from(&game_root);
+                for control in [&play, &install, &button] {
+                    if let Some(control) = control.upgrade() {
+                        control.set_sensitive(false);
+                    }
+                }
+                status.set_text("Копирование префикса и сборок…");
+                let mut save_error = None;
+                glib::timeout_add_local(Duration::from_millis(150), move || {
+                    let message = match receiver.try_recv() {
+                        Ok(storage::MoveEvent::Copied(decision)) => {
+                            if play.upgrade().is_none() {
+                                let _ = decision.send(false);
+                                return glib::ControlFlow::Break;
                             }
-                            if move_rodina {
-                                current.rodina_root = game_root;
+                            let result = save_location();
+                            let _ = decision.send(result.is_ok());
+                            save_error = result.err();
+                            if save_error.is_none() {
+                                status.set_text("Новый путь сохранён. Удаление старой копии…");
                             }
-                            current.save().map_err(|error| error.to_string())?;
-                            fields.set_storage(false, current.arizona_root);
-                            fields.set_storage(true, current.rodina_root);
-                            fields.prefix_override.replace(current.prefix_override);
-                            return Ok(());
+                            return glib::ControlFlow::Continue;
                         }
-                        let root = if is_rodina {
-                            &mut current.rodina_root
-                        } else {
-                            &mut current.arizona_root
-                        };
-                        root.clone_from(&path);
-                        current.save().map_err(|error| error.to_string())?;
-                        fields.set_storage(is_rodina, path.clone());
-                        Ok::<_, String>(())
-                    };
-                    let Some(source) = source else {
-                        choosing_folder.set(false);
-                        match save_location() {
-                            Ok(()) => {
-                                update_checks[usize::from(is_rodina)].set(UpdateState::Unavailable);
-                                last_game_state.set(None);
-                                status.set_text("Диск для сборки выбран.");
+                        Ok(storage::MoveEvent::Finished(Ok(()))) => match &save_error {
+                            Some(error) => {
+                                format!("Новый путь не сохранён. Обе копии на месте. {error}")
                             }
-                            Err(error) => {
-                                status.set_text(&format!("Не удалось сохранить путь: {error}"))
-                            }
+                            None => "Префикс и сборки перенесены.".into(),
+                        },
+                        Ok(storage::MoveEvent::Finished(Err(error))) => error,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            return glib::ControlFlow::Continue
                         }
-                        return;
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            "Перенос прерван.".into()
+                        }
                     };
-                    let receiver = storage::relocate(source, target, prefix, extra_games);
+                    choosing_folder.set(false);
                     for control in [&play, &install, &button] {
                         if let Some(control) = control.upgrade() {
-                            control.set_sensitive(false);
+                            control.set_sensitive(true);
                         }
                     }
-                    status.set_text(if prefix {
-                        "Копирование префикса и сборок…"
-                    } else {
-                        "Копирование сборки на выбранный диск…"
-                    });
-                    let mut save_error = None;
-                    glib::timeout_add_local(Duration::from_millis(150), move || {
-                        let message = match receiver.try_recv() {
-                            Ok(storage::MoveEvent::Copied(decision)) => {
-                                if play.upgrade().is_none() {
-                                    let _ = decision.send(false);
-                                    return glib::ControlFlow::Break;
-                                }
-                                let result = save_location();
-                                let _ = decision.send(result.is_ok());
-                                save_error = result.err();
-                                if save_error.is_none() {
-                                    status.set_text("Новый путь сохранён. Удаление старой копии…");
-                                }
-                                return glib::ControlFlow::Continue;
-                            }
-                            Ok(storage::MoveEvent::Finished(Ok(()))) => match &save_error {
-                                Some(error) => {
-                                    format!("Новый путь не сохранён. Обе копии на месте. {error}")
-                                }
-                                None if prefix => "Префикс и сборки перенесены.".into(),
-                                None => "Сборка перенесена.".into(),
-                            },
-                            Ok(storage::MoveEvent::Finished(Err(error))) => error,
-                            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                                return glib::ControlFlow::Continue
-                            }
-                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                                "Перенос прерван.".into()
-                            }
-                        };
-                        choosing_folder.set(false);
-                        for control in [&play, &install, &button] {
-                            if let Some(control) = control.upgrade() {
-                                control.set_sensitive(true);
-                            }
-                        }
-                        status.set_text(&message);
-                        glib::ControlFlow::Break
-                    });
+                    status.set_text(&message);
+                    glib::ControlFlow::Break
                 });
-            }
-        });
-    }
+            });
+        }
+    });
     for (button, installing) in [(&play, false), (&install, true)] {
         let fields = fields.clone();
         let status = status.clone();
