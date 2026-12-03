@@ -138,17 +138,35 @@ def stage_arzmarket(root, staging):
 
 def download_mod_files(project, mod_id, entries, staging):
     total = len(entries)
+    mirrors = list(MOD_CDN[project])
+    mirror_lock = threading.Lock()
+    previous_stages = [
+        directory for directory in staging.parent.glob("pending-*")
+        if directory != staging and directory.is_dir() and not directory.is_symlink()
+    ]
 
     def transfer(index, source, size, digest):
         path = "/".join(quote(part, safe="") for part in source)
         temporary = staging / str(index)
+        for directory in previous_stages:
+            candidate = directory / temporary.name
+            if not candidate.is_symlink() and check(candidate, size, digest):
+                shutil.copyfile(candidate, temporary)
+                return
+
         last_error = None
-        for base in MOD_CDN[project]:
+        with mirror_lock:
+            candidates = mirrors.copy()
+        for base in candidates:
             try:
                 download(f"{base}/{mod_id}/{path}", temporary, size, digest, lambda _: None)
-                return
             except (OSError, http.client.HTTPException) as error:
                 last_error = error
+                continue
+            with mirror_lock:
+                mirrors.remove(base)
+                mirrors.insert(0, base)
+            return
         raise RuntimeError(f"Не удалось скачать файл мода {path}: {last_error}") from last_error
 
     print(f"MOD_STATUS\tСкачиваю файлы мода · 0/{total}", flush=True)
