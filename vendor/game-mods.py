@@ -61,10 +61,33 @@ def restore_mod(root, record):
     shutil.rmtree(record)
 
 
+def modloader_installed(root):
+    for directory in (root, *(path for path in root.iterdir()
+                              if path.name.casefold() == "scripts" and path.is_dir())):
+        for path in directory.iterdir():
+            if path.name.casefold() == "modloader.asi" and path.is_file() and path.stat().st_size > 0:
+                return True
+    return False
+
+
+def check_mod_dependencies(root, entries):
+    paths = {tuple(part.casefold() for part in destination)
+             for _, destination, _, _, _ in entries}
+    installs_loader = bool(paths & {("modloader.asi",), ("scripts", "modloader.asi")})
+    uses_loader = any(
+        (len(path) > 1 and path[0] == "modloader")
+        or (len(path) > 2 and path[:2] == ("scripts", "modloader"))
+        for path in paths
+    )
+    if uses_loader and not installs_loader and not modloader_installed(root):
+        raise RuntimeError("Для этого мода нужен ModLoader. Сначала установи его для этой сборки.")
+
+
 def install_mod(project, root, mod_id, record):
     from tempfile import TemporaryDirectory
 
     entries = get_mod_files(project, mod_id)
+    check_mod_dependencies(root, entries)
     owned = mod_paths(root)
     with TemporaryDirectory(prefix="pending-", dir=record.parent) as work:
         staging = Path(work)
