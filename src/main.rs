@@ -440,14 +440,24 @@ fn build_menu(
                 }
                 _ => {
                     if let Some(window) = window.upgrade() {
-                        gtk::AboutDialog::builder()
+                        let about = gtk::AboutDialog::builder()
                             .transient_for(&window)
                             .modal(true)
-                            .program_name("Arizona для Linux")
+                            .title("О программе")
+                            .program_name("AGL Rust")
                             .version(env!("CARGO_PKG_VERSION"))
-                            .comments("Неофициальный лаунчер Arizona Role Play")
-                            .build()
-                            .present();
+                            .comments("Независимый неофициальный лаунчер Arizona RP и Родины для Linux.")
+                            .copyright("Права на названия, значки и игровые материалы принадлежат их правообладателям.")
+                            .build();
+                        about.add_credit_section(
+                            "Вопросы об использовании материалов",
+                            &[
+                                "Почта <playgadgetnik@inbox.ru>",
+                                "Почта <playgadgetnik@gmail.com>",
+                                "Telegram @GADGETNiK https://t.me/GADGETNiK",
+                            ],
+                        );
+                        about.present();
                     }
                 }
             }
