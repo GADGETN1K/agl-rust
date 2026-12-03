@@ -613,12 +613,25 @@ fn build_menu(
                             .comments("Независимый неофициальный лаунчер Arizona RP и Родины для Linux.")
                             .copyright("Права на названия, значки и игровые материалы принадлежат их правообладателям.")
                             .build();
-                        let logo = glib::Bytes::from_static(include_bytes!(
-                            "../packaging/io.github.gadgetn1k.ArizonaLinuxLauncher.png"
-                        ));
-                        if let Ok(logo) = gtk::gdk::Texture::from_bytes(&logo) {
-                            about.set_logo(Some(&logo));
-                        }
+                        let is_rodina = fields.rodina.is_active();
+                        let logo_path = if is_rodina {
+                            launch::config_path().with_file_name("official-theme").join("rodina-logo.png")
+                        } else {
+                            glib::user_data_dir().join(
+                                "icons/hicolor/256x256/apps/io.github.gadgetn1k.ArizonaLinuxLauncher.png",
+                            )
+                        };
+                        let logo = gtk::gdk::Texture::from_filename(logo_path).ok().or_else(|| {
+                            if is_rodina {
+                                None
+                            } else {
+                                let bundled = glib::Bytes::from_static(include_bytes!(
+                                    "../packaging/io.github.gadgetn1k.ArizonaLinuxLauncher.png"
+                                ));
+                                gtk::gdk::Texture::from_bytes(&bundled).ok()
+                            }
+                        });
+                        about.set_logo(logo.as_ref());
                         about.add_credit_section(
                             "Вопросы об использовании материалов",
                             &[
