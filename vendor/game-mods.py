@@ -218,7 +218,7 @@ def change_mod(action, project, root, mod_id):
             raise ValueError("Запись мода является символической ссылкой")
         if action == "mod-install":
             if mod_id == ARZMARKET_ID and os.environ.get("AGL_AUTO_CLEANUP") == "1":
-                raise RuntimeError("Отключи «Автоочистку» в настройках запуска AGL Rust.")
+                raise RuntimeError("Отключи «Автоочистку» в разделе «Параметры Arizona».")
             if record.exists():
                 raise RuntimeError("Этот мод уже установлен через лаунчер.")
             install_mod(project, root, mod_id, record)

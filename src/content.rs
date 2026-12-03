@@ -279,7 +279,7 @@ impl ModCard {
             2 => Some("Требуется MoonLoader"),
             3 => Some("Нужны ModLoader и MoonLoader"),
             _ if !self.record.is_dir() && self.auto_cleanup => {
-                Some("Отключи «Автоочистку» в настройках запуска AGL Rust.")
+                Some("Отключи «Автоочистку» в разделе «Параметры Arizona».")
             }
             _ if !self.record.is_dir()
                 && self

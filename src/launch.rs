@@ -306,7 +306,7 @@ impl Settings {
                     include_str!("../vendor/game-mods.py")
                 ),
             ]);
-            if self.auto_cleanup {
+            if self.auto_cleanup && project == "arizona" {
                 command.arg("--clean-update");
             }
             command.arg(project).arg(&directory).arg(variant);

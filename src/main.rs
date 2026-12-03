@@ -86,7 +86,12 @@ fn selected_flags(controls: &[gtk::CheckButton]) -> Vec<String> {
         .collect()
 }
 
-fn game_options(stack: &gtk::Stack, project: &str, active: &[String]) -> Vec<gtk::CheckButton> {
+fn game_options(
+    stack: &gtk::Stack,
+    project: &str,
+    active: &[String],
+    auto_cleanup: Option<&gtk::CheckButton>,
+) -> Vec<gtk::CheckButton> {
     let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
     list.add_css_class("game-options");
     let title = if project == "prefix" {
@@ -109,6 +114,9 @@ fn game_options(stack: &gtk::Stack, project: &str, active: &[String]) -> Vec<gtk
         list.append(&control);
         control
     }).collect();
+    if let Some(auto_cleanup) = auto_cleanup {
+        list.append(auto_cleanup);
+    }
     stack.add_titled(
         &list,
         Some(project),
@@ -1429,12 +1437,6 @@ fn build_ui(app: &gtk::Application) {
     maintenance_title.add_css_class("heading");
     maintenance_title.set_xalign(0.0);
     maintenance.append(&maintenance_title);
-    let auto_cleanup = gtk::CheckButton::with_label("Автоочистка");
-    auto_cleanup.set_active(settings.auto_cleanup);
-    auto_cleanup.set_tooltip_text(Some(
-        "Перед обновлением удаляет неофициальные моды, установленные через AGL Rust, и восстанавливает заменённые файлы.",
-    ));
-    maintenance.append(&auto_cleanup);
     let prefix_action = gtk::Button::with_label("Переместить префикс и сборки");
     prefix_action.set_halign(gtk::Align::Start);
     maintenance.append(&prefix_action);
@@ -1475,9 +1477,19 @@ fn build_ui(app: &gtk::Application) {
         &compatibility,
     );
 
+    let auto_cleanup = gtk::CheckButton::with_label("Автоочистка");
+    auto_cleanup.set_active(settings.auto_cleanup);
+    auto_cleanup.set_tooltip_text(Some(
+        "Перед обновлением удаляет неофициальные моды, установленные через AGL Rust, и восстанавливает заменённые файлы.",
+    ));
     let options_stack = gtk::Stack::new();
-    let arizona_flags = game_options(&options_stack, "arizona", &settings.arizona_flags);
-    let rodina_flags = game_options(&options_stack, "rodina", &settings.rodina_flags);
+    let arizona_flags = game_options(
+        &options_stack,
+        "arizona",
+        &settings.arizona_flags,
+        Some(&auto_cleanup),
+    );
+    let rodina_flags = game_options(&options_stack, "rodina", &settings.rodina_flags, None);
     let project_options = gtk::Box::new(gtk::Orientation::Vertical, 9);
     project_options.add_css_class("settings-card");
     project_options.append(&options_stack);
