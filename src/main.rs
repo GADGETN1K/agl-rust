@@ -449,6 +449,12 @@ fn build_menu(
                             .comments("Независимый неофициальный лаунчер Arizona RP и Родины для Linux.")
                             .copyright("Права на названия, значки и игровые материалы принадлежат их правообладателям.")
                             .build();
+                        let logo = glib::Bytes::from_static(include_bytes!(
+                            "../packaging/io.github.gadgetn1k.ArizonaLinuxLauncher.png"
+                        ));
+                        if let Ok(logo) = gtk::gdk::Texture::from_bytes(&logo) {
+                            about.set_logo(Some(&logo));
+                        }
                         about.add_credit_section(
                             "Вопросы об использовании материалов",
                             &[
