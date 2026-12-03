@@ -16,7 +16,7 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends build-essential ca-certificates curl git libfontconfig1-dev libgtk-4-dev pkg-config rpm zstd python3
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git libfontconfig1-dev libgtk-4-dev pkg-config rpm python3
       - uses: actions/checkout@v4
       - name: Set up Rust
         run: |
@@ -34,8 +34,8 @@ jobs:
           packaging/build.sh
           dpkg-deb -I dist/*.deb
           rpm -qpl dist/*.rpm
-          tar --zstd -tf dist/*.tar.zst
-          (cd dist && sha256sum -- *.deb *.rpm *.tar.zst > SHA256SUMS)
+          tar -tzf dist/*.tar.gz
+          (cd dist && sha256sum -- *.deb *.rpm *.tar.gz > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: agl-rust-linux
@@ -60,7 +60,7 @@ jobs:
           version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
           archive="agl-rust-$version-linux-x86_64"
           mkdir -p target/release
-          tar --zstd -xOf "/tmp/agl-release/$archive.tar.zst" "$archive/agl-rust" > target/release/agl-rust
+          tar -xzOf "/tmp/agl-release/$archive.tar.gz" "$archive/agl-rust" > target/release/agl-rust
           chmod 755 target/release/agl-rust
           useradd --create-home builder
           install -d -o builder -g builder dist
@@ -98,7 +98,7 @@ jobs:
             /^## \[/ { if (found) exit; found = index($0, "[" version "]") > 0; next }
             found { print }
           ' CHANGELOG.md > /tmp/agl-release-notes.md
-          (cd dist && sha256sum -- *.deb *.rpm *.tar.zst > SHA256SUMS)
+          (cd dist && sha256sum -- *.deb *.rpm *.tar.gz *.pkg.tar.zst > SHA256SUMS)
           grep -q '[^[:space:]]' /tmp/agl-release-notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
             --title "AGL Rust $GITHUB_REF_NAME" --notes-file /tmp/agl-release-notes.md

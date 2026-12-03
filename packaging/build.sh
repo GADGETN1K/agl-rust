@@ -97,7 +97,7 @@ if [[ "$format" == all || "$format" == tar ]]; then
     install -Dm644 CHANGELOG.md "$work/$archive/CHANGELOG.md"
     install -Dm644 vendor/roboto/LICENSE "$work/$archive/Roboto-LICENSE"
     install -Dm644 vendor/roboto/NOTICE "$work/$archive/Roboto-NOTICE"
-    tar --sort=name --owner=0 --group=0 -C "$work" --zstd -cf "$output/$archive.tar.zst" "$archive"
+    tar --sort=name --owner=0 --group=0 -C "$work" -czf "$output/$archive.tar.gz" "$archive"
 fi
 
 if [[ "$format" == arch ]]; then

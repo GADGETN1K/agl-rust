@@ -24,10 +24,10 @@ sudo dnf install ./agl-rust-0.1.0-1.x86_64.rpm
 sudo pacman -U ./agl-rust-0.1.0-1-x86_64.pkg.tar.zst
 ```
 
-**Переносной архив `.tar.zst`** можно распаковать и запустить без установки:
+**Переносной архив `.tar.gz`** можно распаковать и запустить без установки:
 
 ```bash
-tar --zstd -xf agl-rust-0.1.0-linux-x86_64.tar.zst
+tar -xzf agl-rust-0.1.0-linux-x86_64.tar.gz
 ./agl-rust-0.1.0-linux-x86_64/agl-rust
 ```
 
@@ -58,7 +58,7 @@ cargo build --release --locked
 ./target/release/agl-rust
 ```
 
-`packaging/build.sh` создаёт пакеты в `dist/`. Для RPM нужен `rpmbuild`, для архива — `zstd`. Для сборки одного формата передай `deb`, `rpm` или `tar`. Для пакета pacman запусти `packaging/build.sh arch` на Arch Linux или CachyOS с установленной группой `base-devel`.
+`packaging/build.sh` создаёт пакеты в `dist/`. Для RPM нужен `rpmbuild`, для переносного архива — `gzip`. Для сборки одного формата передай `deb`, `rpm` или `tar`. Для пакета pacman запусти `packaging/build.sh arch` на Arch Linux или CachyOS с установленной группой `base-devel`.
 
 GitHub Actions собирает релизные бинарники на Debian 12. При пуше тега вида `v0.1.0` workflow проверяет совпадение версии с `Cargo.toml`, собирает пакеты и публикует их с `SHA256SUMS`. Описание берётся из [истории изменений](CHANGELOG.md).
 

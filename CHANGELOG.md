@@ -15,4 +15,4 @@
 - Мост Discord Rich Presence для статуса, который отправляет сама игра.
 - Шрифт Roboto из оригинального интерфейса.
 - Официальный значок Arizona для ярлыка AGL Rust.
-- Пакеты DEB, RPM и pacman (`.pkg.tar.zst`), а также переносной архив `.tar.zst`.
+- Пакеты DEB, RPM и pacman (`.pkg.tar.zst`), а также переносной архив `.tar.gz`.
