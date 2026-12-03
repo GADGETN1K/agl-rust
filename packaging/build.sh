@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 format="${1:-all}"
 case "$format" in
-    all|deb|rpm|tar) ;;
-    *) printf 'Usage: %s [all|deb|rpm|tar]\n' "$0" >&2; exit 2 ;;
+    all|deb|rpm|tar|arch) ;;
+    *) printf 'Usage: %s [all|deb|rpm|tar|arch]\n' "$0" >&2; exit 2 ;;
 esac
 cargo_target="${CARGO_TARGET_DIR:-target}"
 version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
@@ -98,4 +98,22 @@ if [[ "$format" == all || "$format" == tar ]]; then
     install -Dm644 vendor/roboto/LICENSE "$work/$archive/Roboto-LICENSE"
     install -Dm644 vendor/roboto/NOTICE "$work/$archive/Roboto-NOTICE"
     tar --sort=name --owner=0 --group=0 -C "$work" --zstd -cf "$output/$archive.tar.zst" "$archive"
+fi
+
+if [[ "$format" == arch ]]; then
+    if ! command -v makepkg >/dev/null; then
+        printf 'The Arch package requires makepkg.\n' >&2
+        exit 1
+    fi
+    arch_root="$work/arch"
+    mkdir "$arch_root"
+    sed "s/@VERSION@/$version/" packaging/PKGBUILD > "$arch_root/PKGBUILD"
+    install -m755 "$binary" "$arch_root/agl-rust"
+    install -m644 -t "$arch_root" "$desktop" "$icon" README.md CHANGELOG.md
+    install -m644 vendor/roboto/LICENSE "$arch_root/Roboto-LICENSE"
+    install -m644 vendor/roboto/NOTICE "$arch_root/Roboto-NOTICE"
+    (
+        cd "$arch_root"
+        PKGDEST="$output" PKGEXT='.pkg.tar.zst' makepkg --force --nodeps --noconfirm
+    )
 fi

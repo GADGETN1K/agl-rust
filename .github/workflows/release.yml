@@ -42,9 +42,40 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  arch:
+    needs: packages
+    runs-on: ubuntu-24.04
+    container: archlinux:base
+    steps:
+      - name: Install packaging tools
+        run: pacman -Syu --noconfirm --needed base-devel git
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: agl-rust-linux
+          path: /tmp/agl-release
+      - name: Build and verify pacman package
+        shell: bash
+        run: |
+          version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
+          archive="agl-rust-$version-linux-x86_64"
+          mkdir -p target/release
+          tar --zstd -xOf "/tmp/agl-release/$archive.tar.zst" "$archive/agl-rust" > target/release/agl-rust
+          chmod 755 target/release/agl-rust
+          useradd --create-home builder
+          install -d -o builder -g builder dist
+          runuser -u builder -- bash packaging/build.sh arch
+          pacman -Qip dist/*.pkg.tar.zst
+          pacman -Qlp dist/*.pkg.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agl-rust-arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
   publish:
     if: github.ref_type == 'tag'
-    needs: packages
+    needs: [packages, arch]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -53,6 +84,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: agl-rust-linux
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: agl-rust-arch
           path: dist
       - name: Publish GitHub release
         env:
@@ -63,6 +98,7 @@ jobs:
             /^## \[/ { if (found) exit; found = index($0, "[" version "]") > 0; next }
             found { print }
           ' CHANGELOG.md > /tmp/agl-release-notes.md
+          (cd dist && sha256sum -- *.deb *.rpm *.tar.zst > SHA256SUMS)
           grep -q '[^[:space:]]' /tmp/agl-release-notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
             --title "AGL Rust $GITHUB_REF_NAME" --notes-file /tmp/agl-release-notes.md
