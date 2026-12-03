@@ -66,8 +66,15 @@ elif kind == "mods":
     except OSError:
         pass
 
+    entries = catalog.get("topOfMonth", []) + catalog.get("mods", [])
+    titles = {str(entry.get("id")): line(entry.get("title") or entry.get("name"))
+              for entry in entries}
+    cdns = MOD_CDN[project]
+    official_hosts = {urlsplit(cdn).hostname for cdn in cdns}
+
     def cover_for(entry, mod_id):
         urls = []
+        http_fallbacks = []
         for field in ("image", "imageUrl", "cover", "coverUrl", "preview", "previewUrl", "thumbnail", "thumbnailUrl", "img"):
             value = entry.get(field)
             if isinstance(value, dict):
@@ -76,21 +83,37 @@ elif kind == "mods":
                 continue
             value = value.strip()
             try:
-                scheme = urlsplit(value).scheme
+                address = urlsplit(urljoin(base, value))
             except ValueError:
                 continue
-            if scheme or value.startswith(("//", "/")):
-                urls.append(urljoin(base, value))
-            else:
-                urls.extend(f"{cdn}/{mod_id}/{value}" for cdn in MOD_CDN[project])
-                urls.extend(f"{cdn}/{value}" for cdn in MOD_CDN[project])
-                urls.append(urljoin(base, value))
+            prefix = "/resource/mods/"
+            if address.hostname in official_hosts and address.path.startswith(prefix):
+                suffix = address.path[len(prefix):]
+                if address.query:
+                    suffix += "?" + address.query
+                urls.extend(f"{cdn}/{suffix}" for cdn in cdns)
+                if address.scheme == "http":
+                    http_fallbacks.append(address.geturl())
+            elif not urlsplit(value).scheme and not value.startswith(("//", "/")):
+                urls.extend(f"{cdn}/{mod_id}/{value}" for cdn in cdns)
+                urls.extend(f"{cdn}/{value}" for cdn in cdns)
+            urls.append(address.geturl())
         for url in dict.fromkeys(urls):
             if cover := preview(url, "mods"):
                 return cover
+        for url in dict.fromkeys(http_fallbacks):
+            if cover := preview(url, "mods", allow_http=True):
+                return cover
         return "" if urls else None
 
-    def dependencies(mod_id):
+    def dependencies(mod_id, entry):
+        declared = entry.get("dependencyModsIds")
+        loaders = {
+            titles.get(str(dep), "").casefold().replace(" ", "")
+            for dep in declared
+        } & {"modloader", "moonloader"} if isinstance(declared, list) else set()
+        if loaders:
+            return ",".join(sorted(loaders))
         try:
             return ",".join(required_loaders(get_mod_files(project, mod_id, timeout=5)))
         except RuntimeError:
@@ -98,7 +121,7 @@ elif kind == "mods":
 
     seen = set()
     mods = []
-    for entry in catalog.get("topOfMonth", []) + catalog.get("mods", []):
+    for entry in entries:
         key = str(entry.get("id") or "")
         title = line(entry.get("title") or entry.get("name"))
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", key) or key in seen or not title or entry.get("visible") is False:
@@ -112,8 +135,8 @@ elif kind == "mods":
     with ThreadPoolExecutor(max_workers=6) as covers, ThreadPoolExecutor(max_workers=6) as checks:
         jobs = {covers.submit(cover_for, entry, key): ("cover", index)
                 for index, (key, entry) in enumerate(mods)}
-        jobs.update({checks.submit(dependencies, key): ("requires", index)
-                     for index, (key, _) in enumerate(mods)})
+        jobs.update({checks.submit(dependencies, key, entry): ("requires", index)
+                     for index, (key, entry) in enumerate(mods)})
         attempted = 0
         available = 0
         for job in as_completed(jobs):

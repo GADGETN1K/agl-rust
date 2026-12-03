@@ -6,7 +6,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
-def preview(url, category="news"):
+def preview(url, category="news", *, allow_http=False):
     try:
         address = urlsplit(url)
     except ValueError:
@@ -14,7 +14,7 @@ def preview(url, category="news"):
     if address.scheme not in ("http", "https") or not address.hostname:
         return ""
     url = urlunsplit((
-        "https",
+        address.scheme if allow_http else "https",
         address.netloc,
         quote(address.path, safe="/%:@+!$&'(),;=-._~"),
         quote(address.query, safe="=&%+;:/?,-._~"),
