@@ -32,6 +32,7 @@ struct Fields {
     prefix_override: std::cell::RefCell<String>,
     discord_bridge: gtk::CheckButton,
     auto_cleanup: gtk::CheckButton,
+    debug_wine: gtk::CheckButton,
     nickname: gtk::Entry,
     server: Rc<ServerPicker>,
     rodina_server: Rc<ServerPicker>,
@@ -60,6 +61,7 @@ impl Fields {
             prefix_override: self.prefix_override.borrow().clone(),
             discord_bridge: self.discord_bridge.is_active(),
             auto_cleanup: self.auto_cleanup.is_active(),
+            debug_wine: self.debug_wine.is_active(),
             nickname: self.nickname.text().into(),
             server: self.server.active_id().unwrap_or_default(),
             rodina_server: self.rodina_server.active_id().unwrap_or_default(),
@@ -1429,7 +1431,7 @@ fn build_ui(app: &gtk::Application) {
     bind_version(&wine_versions, &wine);
     controls.append(&wine_box);
 
-    let install = gtk::Button::with_label("Проверить и обновить игру");
+    let install = gtk::Button::with_label("Починить игру");
     install.set_halign(gtk::Align::Start);
     let maintenance = gtk::Box::new(gtk::Orientation::Vertical, 10);
     maintenance.add_css_class("settings-card");
@@ -1437,10 +1439,25 @@ fn build_ui(app: &gtk::Application) {
     maintenance_title.add_css_class("heading");
     maintenance_title.set_xalign(0.0);
     maintenance.append(&maintenance_title);
+    let game_path = gtk::Entry::new();
+    game_path.set_editable(false);
+    game_path.set_hexpand(true);
+    let path_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    path_row.append(&game_path);
+    let open_game = gtk::Button::from_icon_name("folder-open-symbolic");
+    open_game.set_tooltip_text(Some("Открыть папку игры"));
+    path_row.append(&open_game);
+    settings_row(&maintenance, "Папка игры", &path_row);
+    let components = gtk::Button::with_label("Установить компоненты Wine");
+    components.set_halign(gtk::Align::Start);
+    components.set_tooltip_text(Some(
+        "Устанавливает DirectX 9, Visual C++ и шрифты в игровой Wine-префикс.",
+    ));
     let prefix_action = gtk::Button::with_label("Переместить префикс и сборки");
     prefix_action.set_halign(gtk::Align::Start);
     maintenance.append(&prefix_action);
     maintenance.append(&install);
+    maintenance.append(&components);
     runner_page.append(&maintenance);
 
     let compatibility = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -1464,6 +1481,12 @@ fn build_ui(app: &gtk::Application) {
         "Передаёт статус из игры в запущенный Discord. В игре включи настройку Discord.",
     ));
     compatibility.append(&discord_bridge);
+    let debug_wine = gtk::CheckButton::with_label("Диагностика запуска Wine");
+    debug_wine.set_active(settings.debug_wine);
+    debug_wine.set_tooltip_text(Some(
+        "Записывает расширенные сообщения Wine в журнал запуска.",
+    ));
+    compatibility.append(&debug_wine);
     let fps_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     fps_row.append(&gtk::Label::new(Some("Лимит FPS · 0 без ограничения")));
     let fps = gtk::SpinButton::with_range(0.0, 1000.0, 1.0);
@@ -1538,6 +1561,7 @@ fn build_ui(app: &gtk::Application) {
         prefix_override: std::cell::RefCell::new(settings.prefix_override.clone()),
         discord_bridge,
         auto_cleanup,
+        debug_wine,
         nickname: nickname.clone(),
         server,
         rodina_server,
@@ -1601,7 +1625,7 @@ fn build_ui(app: &gtk::Application) {
         .arizona_flags
         .iter()
         .chain(&fields.rodina_flags)
-        .chain(std::iter::once(&fields.auto_cleanup))
+        .chain([&fields.auto_cleanup, &fields.debug_wine])
     {
         let fields = Rc::downgrade(&fields);
         let status = status.downgrade();
@@ -1656,6 +1680,98 @@ fn build_ui(app: &gtk::Application) {
         }
     });
     let choosing_folder = Rc::new(std::cell::Cell::new(false));
+    let refresh_game_path = {
+        let fields = Rc::downgrade(&fields);
+        let game_path = game_path.downgrade();
+        let open_game = open_game.downgrade();
+        move || {
+            if let (Some(fields), Some(entry), Some(button)) =
+                (fields.upgrade(), game_path.upgrade(), open_game.upgrade())
+            {
+                let settings = fields.read();
+                let project = if settings.rodina { "rodina" } else { "arizona" };
+                let path = settings.game_directory(project);
+                entry.set_text(&path.to_string_lossy());
+                entry.set_tooltip_text(Some(&path.to_string_lossy()));
+                button.set_sensitive(path.is_dir());
+            }
+        }
+    };
+    preferences.connect_map({
+        let refresh = refresh_game_path.clone();
+        move |_| refresh()
+    });
+    fields.rodina.connect_toggled({
+        let refresh = refresh_game_path.clone();
+        move |_| refresh()
+    });
+    open_game.connect_clicked({
+        let fields = fields.clone();
+        let status = status.clone();
+        move |_| {
+            let settings = fields.read();
+            let project = if settings.rodina { "rodina" } else { "arizona" };
+            open_path(&settings.game_directory(project), &status);
+        }
+    });
+    components.connect_clicked({
+        let fields = fields.clone();
+        let status = status.clone();
+        let play = play.downgrade();
+        let install = install.downgrade();
+        let choosing_folder = choosing_folder.clone();
+        let active_job = active_job.clone();
+        move |button| {
+            if choosing_folder.get() || active_job.borrow().is_some() {
+                return;
+            }
+            let child = match fields.read().spawn_components() {
+                Ok(child) => child,
+                Err(error) => {
+                    status.set_text(&error.to_string());
+                    return;
+                }
+            };
+            *active_job.borrow_mut() = Some(ActiveJob {
+                child,
+                downloading: false,
+                cancelled: false,
+            });
+            status.set_text("Установка компонентов Wine…");
+            let button = button.downgrade();
+            for control in [&play, &install, &button] {
+                if let Some(control) = control.upgrade() {
+                    control.set_sensitive(false);
+                }
+            }
+            let active_job = active_job.clone();
+            let status = status.clone();
+            let play = play.clone();
+            let install = install.clone();
+            glib::timeout_add_local(Duration::from_millis(300), move || {
+                let mut active = active_job.borrow_mut();
+                let Some(job) = active.as_mut() else {
+                    return glib::ControlFlow::Break;
+                };
+                let message = match job.child.try_wait() {
+                    Ok(None) => return glib::ControlFlow::Continue,
+                    Ok(Some(exit)) if exit.success() => "Компоненты Wine установлены.".to_owned(),
+                    Ok(Some(exit)) => {
+                        format!("Установка компонентов завершилась с ошибкой ({exit}). См. журнал.")
+                    }
+                    Err(error) => format!("Не удалось проверить установку компонентов: {error}"),
+                };
+                active.take();
+                status.set_text(&message);
+                for control in [&play, &install, &button] {
+                    if let Some(control) = control.upgrade() {
+                        control.set_sensitive(true);
+                    }
+                }
+                glib::ControlFlow::Break
+            });
+        }
+    });
     prefix_action.connect_clicked({
         let preferences = preferences.downgrade();
         let fields = fields.clone();
@@ -1664,6 +1780,7 @@ fn build_ui(app: &gtk::Application) {
         let install = install.downgrade();
         let choosing_folder = choosing_folder.clone();
         let active_job = active_job.clone();
+        let refresh_game_path = refresh_game_path.clone();
         move |button| {
             if choosing_folder.get() || active_job.borrow().is_some() {
                 return;
@@ -1681,6 +1798,7 @@ fn build_ui(app: &gtk::Application) {
             let choosing_folder = choosing_folder.clone();
             let fields = fields.clone();
             let status = status.clone();
+            let refresh_game_path = refresh_game_path.clone();
             let play = play.clone();
             let install = install.clone();
             let button = button.downgrade();
@@ -1772,6 +1890,7 @@ fn build_ui(app: &gtk::Application) {
                             control.set_sensitive(true);
                         }
                     }
+                    refresh_game_path();
                     status.set_text(&message);
                     glib::ControlFlow::Break
                 });
@@ -1943,7 +2062,7 @@ fn build_ui(app: &gtk::Application) {
                 });
                 last_game_state.set(Some((fields.rodina.is_active(), installed, update)));
                 progress_bar.set_visible(false);
-                install.set_label("Проверить и обновить игру");
+                install.set_label("Починить игру");
                 install.set_sensitive(true);
                 settings_controls.set_sensitive(true);
                 save.set_sensitive(true);

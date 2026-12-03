@@ -43,6 +43,7 @@ pub struct Settings {
     pub prefix_override: String,
     pub discord_bridge: bool,
     pub auto_cleanup: bool,
+    pub debug_wine: bool,
     pub nickname: String,
     pub server: String,
     pub rodina_server: String,
@@ -282,36 +283,7 @@ impl Settings {
         Ok(())
     }
 
-    pub fn spawn(&self, install: bool, reset_wine: bool) -> Result<Child> {
-        self.validate_games_root()?;
-        let project = if self.rodina { "rodina" } else { "arizona" };
-        let flags = if self.rodina {
-            &self.rodina_flags
-        } else {
-            &self.arizona_flags
-        };
-        if !self.prefix_override.is_empty() && !self.prefix_directory().is_dir() {
-            return Err("Папка Wine-префикса недоступна. Проверь диск.".into());
-        }
-        let directory = self.game_directory(project);
-        if install {
-            let variant = graphics_variant(flags);
-            let mut command = Command::new("python3");
-            command.args([
-                "-I",
-                "-c",
-                concat!(
-                    include_str!("../vendor/game-download.py"),
-                    "\n",
-                    include_str!("../vendor/game-mods.py")
-                ),
-            ]);
-            if self.auto_cleanup && project == "arizona" {
-                command.arg("--clean-update");
-            }
-            command.arg(project).arg(&directory).arg(variant);
-            return spawn_logged(command, "Загрузка игровых файлов");
-        }
+    fn runner_command(&self) -> Result<Command> {
         let mut command = winello_command()?;
         if !self.prefix_override.is_empty() {
             command.env("ARIZONA_GUI_PREFIX", self.prefix_directory());
@@ -320,9 +292,6 @@ impl Settings {
             "ARIZONA_GUI_DISCORD_BRIDGE",
             if self.discord_bridge { "1" } else { "0" },
         );
-        if reset_wine {
-            command.env("ARIZONA_RESET_WINE", "1");
-        }
         match self.runner {
             Runner::Proton => {
                 command.env("ARIZONA_GUI_RUNNER", "umu");
@@ -361,6 +330,55 @@ impl Settings {
                 if self.disable_wayland { "0" } else { "auto" },
             )
             .env("ARIZONA_GUI_FPS", self.fps_limit.to_string());
+        Ok(command)
+    }
+
+    pub fn spawn_components(&self) -> Result<Child> {
+        if !self.prefix_directory().is_dir() {
+            return Err("Сначала выбери диск для игры, чтобы создать Wine-префикс.".into());
+        }
+        let mut command = self.runner_command()?;
+        command.arg("--gui-components");
+        spawn_logged(command, "Установка компонентов Wine")
+    }
+
+    pub fn spawn(&self, install: bool, reset_wine: bool) -> Result<Child> {
+        self.validate_games_root()?;
+        let project = if self.rodina { "rodina" } else { "arizona" };
+        let flags = if self.rodina {
+            &self.rodina_flags
+        } else {
+            &self.arizona_flags
+        };
+        if !self.prefix_override.is_empty() && !self.prefix_directory().is_dir() {
+            return Err("Папка Wine-префикса недоступна. Проверь диск.".into());
+        }
+        let directory = self.game_directory(project);
+        if install {
+            let variant = graphics_variant(flags);
+            let mut command = Command::new("python3");
+            command.args([
+                "-I",
+                "-c",
+                concat!(
+                    include_str!("../vendor/game-download.py"),
+                    "\n",
+                    include_str!("../vendor/game-mods.py")
+                ),
+            ]);
+            if self.auto_cleanup && project == "arizona" {
+                command.arg("--clean-update");
+            }
+            command.arg(project).arg(&directory).arg(variant);
+            return spawn_logged(command, "Загрузка игровых файлов");
+        }
+        let mut command = self.runner_command()?;
+        if reset_wine {
+            command.env("ARIZONA_RESET_WINE", "1");
+        }
+        if self.debug_wine {
+            command.env("WINEDEBUG", "warn+all,+seh");
+        }
         let server = if self.rodina {
             &self.rodina_server
         } else {

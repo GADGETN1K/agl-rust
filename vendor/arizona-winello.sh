@@ -810,9 +810,23 @@ do_gui_game() {
     return 3
 }
 
+do_gui_components() {
+    load_config
+    command -v winetricks >/dev/null || die "Для установки компонентов нужен winetricks"
+    if [[ ! -f "$WINEPREFIX/system.reg" ]]; then
+        mark_nocompress "$WINEPREFIX"
+        use_local_proton_for_install
+        msg "Подготавливаю Wine-префикс"
+        run_wine wineboot -u || return $?
+    fi
+    msg "Устанавливаю компоненты DirectX, Visual C++ и шрифты"
+    run_winetricks -q d3dx9 vcrun2022 corefonts
+}
+
 case "${1:-}" in
     --gui-play) shift; do_gui_play "$@" ;;
     --gui-game) shift; do_gui_game "$@" ;;
+    --gui-components) do_gui_components ;;
     install|--install) shift; do_install "$@" ;;
     "")                do_run ;;
     --wine)            shift; load_config; run_wine "$@" ;;
