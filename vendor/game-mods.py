@@ -144,6 +144,7 @@ def install_mod(project, root, mod_id, record):
     with TemporaryDirectory(prefix="pending-", dir=record.parent) as work:
         staging = Path(work)
         entries = stage_arzmarket(root, staging) if unofficial else get_mod_files(project, mod_id)
+        print("MOD_STATUS\tПроверяю зависимости…", flush=True)
         check_mod_dependencies(root, entries)
         backup = staging / "backup"
         backup.mkdir()
@@ -158,9 +159,20 @@ def install_mod(project, root, mod_id, record):
             if not unofficial:
                 path = "/".join(quote(part, safe="") for part in source)
                 temporary = staging / str(index)
+                progress = f"Скачиваю файлы мода · {index + 1}/{len(entries)}"
+                print(f"MOD_STATUS\t{progress}", flush=True)
+                last_percent = -10
+
+                def report(received):
+                    nonlocal last_percent
+                    percent = received * 100 // max(size, 1)
+                    if percent - last_percent >= 10 or percent == 100:
+                        last_percent = percent
+                        print(f"MOD_STATUS\t{progress} · {percent}%", flush=True)
+
                 for base in MOD_CDN[project]:
                     try:
-                        download(f"{base}/{mod_id}/{path}", temporary, size, digest, lambda _: None)
+                        download(f"{base}/{mod_id}/{path}", temporary, size, digest, report)
                         break
                     except (OSError, http.client.HTTPException):
                         continue
@@ -172,6 +184,7 @@ def install_mod(project, root, mod_id, record):
                 original = checksum(backup / str(index))
             rows.append({"parts": parts, "original": original, "installed": digest})
             targets.append(target)
+        print("MOD_STATUS\tПрименяю файлы мода…", flush=True)
         (staging / "files.json").write_text(json.dumps(rows), encoding="utf-8")
         staging.replace(record)
         try:
@@ -235,5 +248,8 @@ if __name__ == "__main__" and sys.argv[1] in ("mod-install", "mod-remove", "--cl
             change_mod(action, project, Path(directory), option)
     except (OSError, ValueError, RuntimeError, http.client.HTTPException) as error:
         prefix = "ARIZONA_DOWNLOAD_ERROR\t" if action == "--clean-update" else ""
-        print(f"{prefix}{error}", file=sys.stderr, flush=True)
+        if action == "--clean-update":
+            print(f"{prefix}{error}", file=sys.stderr, flush=True)
+        else:
+            print("MOD_ERROR\t" + " ".join(str(error).splitlines()), flush=True)
         sys.exit(1)

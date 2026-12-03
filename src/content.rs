@@ -107,6 +107,11 @@ pub fn news() -> gtk::Stack {
     stack
 }
 
+enum ModOperation {
+    Progress(String),
+    Finished(Result<(), String>),
+}
+
 fn mod_button(
     project: &'static str,
     directory: &std::path::Path,
@@ -148,7 +153,7 @@ fn mod_button(
             status.set_text(if removing {
                 "Восстанавливаю файлы игры…"
             } else {
-                "Проверяю мод и его зависимости…"
+                "Получаю список файлов мода…"
             });
         }
 
@@ -156,47 +161,66 @@ fn mod_button(
         let directory = directory.clone();
         let id = id.clone();
         std::thread::spawn(move || {
-            let result = Command::new("python3")
-                .args([
-                    "-I",
-                    "-c",
-                    concat!(
-                        include_str!("../vendor/game-download.py"),
-                        "\n",
-                        include_str!("../vendor/game-mods.py")
-                    ),
-                    action,
-                    project,
-                ])
-                .arg(directory)
-                .arg(id)
-                .env("AGL_AUTO_CLEANUP", if auto_cleanup { "1" } else { "0" })
-                .output()
-                .map_err(|error| error.to_string())
-                .and_then(|output| {
-                    if output.status.success() {
-                        Ok(())
-                    } else {
-                        let errors = String::from_utf8_lossy(&output.stderr);
-                        Err(errors
-                            .lines()
-                            .last()
-                            .unwrap_or("Операция завершилась с ошибкой.")
-                            .to_owned())
+            let result = (|| -> Result<(), String> {
+                let mut child = Command::new("python3")
+                    .args([
+                        "-I",
+                        "-c",
+                        concat!(
+                            include_str!("../vendor/game-download.py"),
+                            "\n",
+                            include_str!("../vendor/game-mods.py")
+                        ),
+                        action,
+                        project,
+                    ])
+                    .arg(directory)
+                    .arg(id)
+                    .env("AGL_AUTO_CLEANUP", if auto_cleanup { "1" } else { "0" })
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .map_err(|error| error.to_string())?;
+                let mut failure = None;
+                if let Some(output) = child.stdout.take() {
+                    for line in BufReader::new(output).lines().map_while(Result::ok) {
+                        if let Some(progress) = line.strip_prefix("MOD_STATUS\t") {
+                            let _ = sender.send(ModOperation::Progress(progress.to_owned()));
+                        } else if let Some(error) = line.strip_prefix("MOD_ERROR\t") {
+                            failure = Some(error.to_owned());
+                        }
                     }
-                });
-            let _ = sender.send(result);
+                }
+                let exit = child.wait().map_err(|error| error.to_string())?;
+                if exit.success() {
+                    Ok(())
+                } else {
+                    Err(failure
+                        .unwrap_or_else(|| format!("Операция завершилась с ошибкой ({exit}).")))
+                }
+            })();
+            let _ = sender.send(ModOperation::Finished(result));
         });
         let button = button.downgrade();
         let record = record.clone();
         let status = status.clone();
         glib::timeout_add_local(Duration::from_millis(150), move || {
-            let message = match receiver.try_recv() {
-                Ok(Ok(())) if removing => "Мод удалён.".into(),
-                Ok(Ok(())) => "Мод установлен.".into(),
-                Ok(Err(error)) => error,
-                Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => "Операция прервана.".into(),
+            let message = loop {
+                match receiver.try_recv() {
+                    Ok(ModOperation::Progress(progress)) => {
+                        if let Some(status) = status.upgrade() {
+                            status.set_text(&progress);
+                        }
+                    }
+                    Ok(ModOperation::Finished(Ok(()))) if removing => break "Мод удалён.".into(),
+                    Ok(ModOperation::Finished(Ok(()))) => break "Мод установлен.".into(),
+                    Ok(ModOperation::Finished(Err(error))) => break error,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        return glib::ControlFlow::Continue;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        break "Операция прервана.".into();
+                    }
+                }
             };
             if let Some(button) = button.upgrade() {
                 let installed = record.is_dir();
