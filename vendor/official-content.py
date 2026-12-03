@@ -53,18 +53,41 @@ if kind == "news":
             if count == 2:
                 break
 elif kind == "mods":
-    base = "https://api-samp.arizona-five.com/launcher/mods/"
-    try:
-        catalog = fetch(base + project)
-    except (OSError, ValueError):
-        base = "https://arz-api-samp-reserve.s-amp.com/launcher/mods/"
-        catalog = fetch(base + project)
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "arizona-linux-launcher"
-    try:
-        cache.mkdir(parents=True, exist_ok=True)
-        (cache / f"mods-catalog-{project}.json").write_text(json.dumps(catalog), encoding="utf-8")
-    except OSError:
-        pass
+    catalog_path = cache / f"mods-catalog-{project}.json"
+    catalog = None
+    cached = False
+    for endpoint in MOD_API:
+        base = endpoint + "/"
+        try:
+            candidate = fetch(base + project)
+            if isinstance(candidate, dict) and isinstance(candidate.get("mods"), list):
+                catalog = candidate
+                break
+        except (OSError, ValueError, http.client.HTTPException):
+            continue
+    if catalog is None:
+        base = MOD_API[0] + "/"
+        try:
+            catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+            if not isinstance(catalog, dict) or not isinstance(catalog.get("mods"), list):
+                sys.exit(1)
+        except (OSError, ValueError):
+            sys.exit(1)
+        cached = True
+    else:
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cache, delete=False) as file:
+                temporary = Path(file.name)
+                try:
+                    json.dump(catalog, file, ensure_ascii=False)
+                    file.close()
+                    temporary.replace(catalog_path)
+                finally:
+                    temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     entries = catalog.get("topOfMonth", []) + catalog.get("mods", [])
     titles = {str(entry.get("id")): line(entry.get("title") or entry.get("name"))
@@ -131,7 +154,7 @@ elif kind == "mods":
         author = line(entry.get("author"))
         print(f"mod\t{key}\t{title}\t{author}\t{description[:240]}", flush=True)
         mods.append((key, entry))
-    print("catalog-ready", flush=True)
+    print("catalog-cached" if cached else "catalog-ready", flush=True)
     with ThreadPoolExecutor(max_workers=6) as covers, ThreadPoolExecutor(max_workers=6) as checks:
         jobs = {covers.submit(cover_for, entry, key): ("cover", index)
                 for index, (key, entry) in enumerate(mods)}

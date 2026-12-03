@@ -593,10 +593,12 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                     return glib::ControlFlow::Continue;
                 }
             };
-            if line == "catalog-ready" {
+            if matches!(line.as_str(), "catalog-ready" | "catalog-cached") {
                 catalog_ready = true;
                 status.set_text(if cards.is_empty() {
                     "Для этого проекта нет доступных модификаций."
+                } else if line == "catalog-cached" {
+                    "Показан сохранённый каталог. Сервер каталога недоступен."
                 } else {
                     ""
                 });
