@@ -39,6 +39,7 @@ pub struct Settings {
     pub games_root: String,
     pub arizona_root: String,
     pub rodina_root: String,
+    pub prefix_override: String,
     pub discord_bridge: bool,
     pub nickname: String,
     pub server: String,
@@ -183,12 +184,38 @@ impl Settings {
         }
     }
 
+    pub fn prefix_directory(&self) -> PathBuf {
+        let custom = Path::new(&self.prefix_override);
+        if custom.is_absolute() {
+            custom.to_owned()
+        } else {
+            original_prefix()
+        }
+    }
+
+    pub fn relocate_prefix(&mut self, old: &Path, new: &Path) -> Result<()> {
+        self.prefix_override = new
+            .to_str()
+            .ok_or("Путь к префиксу должен быть в UTF-8.")?
+            .into();
+        for path in [&mut self.arizona_root, &mut self.rodina_root] {
+            if let Ok(relative) = Path::new(path).strip_prefix(old) {
+                *path = new
+                    .join(relative)
+                    .to_str()
+                    .ok_or("Путь к сборке должен быть в UTF-8.")?
+                    .into();
+            }
+        }
+        Ok(())
+    }
+
     pub fn game_directory(&self, project: &str) -> PathBuf {
         let root = Path::new(self.game_root(project));
         if root.is_absolute() {
             root.join(project)
         } else {
-            auto_game_directory(project)
+            auto_game_directory(project, &self.prefix_directory())
         }
     }
 
@@ -245,7 +272,13 @@ impl Settings {
                 .arg(variant);
             return spawn_logged(command, "Загрузка игровых файлов");
         }
+        if !self.prefix_override.is_empty() && !self.prefix_directory().is_dir() {
+            return Err("Перенесённый Wine-префикс недоступен. Проверь диск.".into());
+        }
         let mut command = winello_command()?;
+        if !self.prefix_override.is_empty() {
+            command.env("ARIZONA_GUI_PREFIX", self.prefix_directory());
+        }
         command.env(
             "ARIZONA_GUI_DISCORD_BRIDGE",
             if self.discord_bridge { "1" } else { "0" },
@@ -532,16 +565,23 @@ pub fn game_directory(project: &str) -> PathBuf {
     Settings::load().unwrap_or_default().game_directory(project)
 }
 
-fn auto_game_directory(project: &str) -> PathBuf {
+fn winello_value(config: &str, key: &str) -> Option<PathBuf> {
+    config.lines().find_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        let value = value.strip_prefix('"')?.strip_suffix('"')?;
+        (name == key && !value.is_empty()).then(|| PathBuf::from(value))
+    })
+}
+
+fn original_prefix() -> PathBuf {
     let path = winello_config_path();
     let config = fs::read_to_string(&path).unwrap_or_default();
-    let value = |key| {
-        config.lines().find_map(|line| {
-            let (name, value) = line.split_once('=')?;
-            let value = value.strip_prefix('"')?.strip_suffix('"')?;
-            (name == key && !value.is_empty()).then(|| PathBuf::from(value))
-        })
-    };
+    winello_value(&config, "WINEPREFIX").unwrap_or_else(|| path.with_file_name("prefix"))
+}
+
+fn auto_game_directory(project: &str, prefix: &Path) -> PathBuf {
+    let path = winello_config_path();
+    let config = fs::read_to_string(&path).unwrap_or_default();
     let managed = path.with_file_name("games").join(project);
     if managed.is_dir() {
         return managed;
@@ -554,10 +594,17 @@ fn auto_game_directory(project: &str) -> PathBuf {
             None
         }
     };
-    if let Some(game) = value("LAUNCHER_EXE").and_then(from_launcher) {
-        return game;
+    if let Some(exe) = winello_value(&config, "LAUNCHER_EXE") {
+        let original =
+            winello_value(&config, "WINEPREFIX").unwrap_or_else(|| path.with_file_name("prefix"));
+        let exe = exe
+            .strip_prefix(&original)
+            .map(|path| prefix.join(path))
+            .unwrap_or(exe);
+        if let Some(game) = from_launcher(exe) {
+            return game;
+        }
     }
-    let prefix = value("WINEPREFIX").unwrap_or_else(|| path.with_file_name("prefix"));
     fs::read_dir(prefix.join("drive_c/users"))
         .into_iter()
         .flatten()

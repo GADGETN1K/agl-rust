@@ -16,6 +16,13 @@ if config.is_file():
         elif key == "LAUNCHER_EXE" and value.strip('"'):
             launcher = Path(value.strip('"'))
 
+if len(sys.argv) > 3:
+    override = Path(sys.argv[3])
+    if launcher is not None and launcher.is_relative_to(prefix):
+        launcher = override / launcher.relative_to(prefix)
+    prefix = override
+
+
 def write_layers(layers):
     for data in layers:
         sys.stdout.buffer.write(struct.pack("<I", len(data)))

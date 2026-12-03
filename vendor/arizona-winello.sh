@@ -98,6 +98,12 @@ load_config() {
     # shellcheck source=/dev/null
     source "$CFG"
     if [[ "${ARIZONA_GUI:-0}" == 1 ]]; then
+        if [[ -n "${ARIZONA_GUI_PREFIX:-}" ]]; then
+            if [[ "$LAUNCHER_EXE" == "$WINEPREFIX/"* ]]; then
+                LAUNCHER_EXE="$ARIZONA_GUI_PREFIX/${LAUNCHER_EXE#"$WINEPREFIX/"}"
+            fi
+            WINEPREFIX="$ARIZONA_GUI_PREFIX"
+        fi
         RUNNER="${ARIZONA_GUI_RUNNER:-$RUNNER}"
         if [[ -n "${ARIZONA_GUI_PROTON:-}" ]]; then
             PROTONPATH="$ARIZONA_GUI_PROTON"
