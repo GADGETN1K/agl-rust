@@ -1,6 +1,6 @@
 # AGL Rust
 
-![Баннер AGL Rust с мятной А и коралловой Р](docs/media/banner.webp)
+![AGL Rust — Arizona Games Launcher Rust для Linux. arizona-winello переехал в GUI. Скриншоты Arizona RP и Родины.](docs/media/banner.webp)
 
 Неофициальный лаунчер Arizona RP и Родины для Linux. Интерфейс работает на GTK 4, игровые клиенты запускаются напрямую через Wine или Proton с umu.
 
