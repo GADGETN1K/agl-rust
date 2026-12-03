@@ -5,6 +5,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -134,7 +135,8 @@ fn graphics_variant(flags: &[String]) -> &'static str {
 }
 
 pub fn check_update(project: &str, directory: &Path, flags: &[String]) -> UpdateState {
-    let result = Command::new("python3")
+    let mut command = Command::new("python3");
+    command
         .args([
             "-I",
             "-c",
@@ -145,14 +147,40 @@ pub fn check_update(project: &str, directory: &Path, flags: &[String]) -> Update
         .arg(directory)
         .arg(graphics_variant(flags))
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    match result.ok().and_then(|status| status.code()) {
-        Some(0) => UpdateState::Current,
-        Some(10) => UpdateState::Available,
-        _ => UpdateState::Unavailable,
+        .stdout(Stdio::null());
+    if let Ok(log) = open_log() {
+        command.stderr(Stdio::from(log));
     }
+    let Ok(mut child) = command.spawn() else {
+        return UpdateState::Unavailable;
+    };
+    let deadline = Instant::now() + Duration::from_secs(25);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return match status.code() {
+                    Some(0) => UpdateState::Current,
+                    Some(10) => UpdateState::Available,
+                    _ => UpdateState::Unavailable,
+                };
+            }
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            _ => break,
+        }
+    }
+    let _ = child.kill();
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    if let Ok(mut log) = open_log() {
+        let _ = writeln!(
+            log,
+            "Проверка обновлений {project} не завершилась за 25 секунд."
+        );
+    }
+    UpdateState::Unavailable
 }
 
 impl Settings {

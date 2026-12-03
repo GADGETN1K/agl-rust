@@ -357,6 +357,7 @@ fn build_menu(
     window: &gtk::ApplicationWindow,
     status: &gtk::Label,
     fields: &Rc<Fields>,
+    refresh_theme: impl Fn() + Clone + 'static,
 ) {
     let menu = gtk::Popover::new();
     let items = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -365,6 +366,7 @@ fn build_menu(
         "Папка игры",
         "Файл настроек",
         "Журнал запуска",
+        "Импортировать официальную тему",
         "О программе",
     ];
     for (index, label) in entries.into_iter().enumerate() {
@@ -377,6 +379,7 @@ fn build_menu(
         let window = window.downgrade();
         let status = status.clone();
         let fields = fields.clone();
+        let refresh_theme = refresh_theme.clone();
         item.connect_clicked(move |_| {
             if let Some(menu) = menu.upgrade() {
                 menu.popdown();
@@ -396,6 +399,45 @@ fn build_menu(
                 }
                 1 => open_path(&launch::config_path(), &status),
                 2 => open_path(&launch::log_path(), &status),
+                3 => {
+                    let Some(window) = window.upgrade() else {
+                        return;
+                    };
+                    let status = status.clone();
+                    let refresh_theme = refresh_theme.clone();
+                    glib::MainContext::default().spawn_local(async move {
+                        let dialog = gtk::FileChooserDialog::new(
+                            Some("Выбери папку theme-assets оригинального лаунчера"),
+                            Some(&window),
+                            gtk::FileChooserAction::SelectFolder,
+                            &[
+                                ("Отмена", gtk::ResponseType::Cancel),
+                                ("Импортировать", gtk::ResponseType::Accept),
+                            ],
+                        );
+                        dialog.set_modal(true);
+                        let accepted = dialog.run_future().await == gtk::ResponseType::Accept;
+                        let source = dialog.file().and_then(|file| file.path());
+                        dialog.close();
+                        if let Some(source) = source.filter(|_| accepted) {
+                            let imported = std::process::Command::new("python3")
+                                .args(["-I", "-c", include_str!("../vendor/official-art.py")])
+                                .arg(launch::winello_config_path())
+                                .arg("arizona")
+                                .arg(Settings::load().unwrap_or_default().prefix_directory())
+                                .arg(launch::config_path().with_file_name("official-theme"))
+                                .arg(source)
+                                .status()
+                                .is_ok_and(|status| status.success());
+                            if imported {
+                                refresh_theme();
+                                status.set_text("Официальная тема импортирована.");
+                            } else {
+                                status.set_text("В выбранной папке нет файлов официальной темы.");
+                            }
+                        }
+                    });
+                }
                 _ => {
                     if let Some(window) = window.upgrade() {
                         gtk::AboutDialog::builder()
@@ -554,17 +596,26 @@ fn refresh_servers(views: &[(&str, &Rc<ServerPicker>, &gtk::Label)]) {
 }
 
 fn official_art(project: &str) -> Option<[gtk::gdk::Texture; 2]> {
-    let output = std::process::Command::new("python3")
+    read_art(&official_art_bytes(project, false)?)
+}
+
+fn official_art_bytes(project: &str, download: bool) -> Option<Vec<u8>> {
+    let mut command = std::process::Command::new("python3");
+    command
         .args(["-I", "-c", include_str!("../vendor/official-art.py")])
         .arg(launch::winello_config_path())
         .arg(project)
         .arg(Settings::load().unwrap_or_default().prefix_directory())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+        .arg(launch::config_path().with_file_name("official-theme"));
+    if download {
+        command.arg("--download");
     }
-    let mut remaining = output.stdout.as_slice();
+    let output = command.output().ok()?;
+    output.status.success().then_some(output.stdout)
+}
+
+fn read_art(bytes: &[u8]) -> Option<[gtk::gdk::Texture; 2]> {
+    let mut remaining = bytes;
     let mut read_texture = || {
         let size = u32::from_le_bytes(remaining.get(..4)?.try_into().ok()?) as usize;
         let bytes = remaining.get(4..4 + size)?.to_vec();
@@ -883,6 +934,34 @@ fn build_ui(app: &gtk::Application) {
         glib::ControlFlow::Continue
     });
 
+    for project in ["arizona", "rodina"] {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(official_art_bytes(project, true).is_some());
+        });
+        let rodina = rodina.downgrade();
+        let artwork = artwork.downgrade();
+        let foreground = foreground.downgrade();
+        glib::timeout_add_local(Duration::from_millis(250), move || {
+            let (Some(rodina), Some(artwork), Some(foreground)) =
+                (rodina.upgrade(), artwork.upgrade(), foreground.upgrade())
+            else {
+                return glib::ControlFlow::Break;
+            };
+            match receiver.try_recv() {
+                Ok(true) if rodina.is_active() == (project == "rodina") => {
+                    if let Some([background, characters]) = official_art(project) {
+                        artwork.set_paintable(Some(&background));
+                        foreground.set_paintable(Some(&characters));
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+                _ => {}
+            }
+            glib::ControlFlow::Break
+        });
+    }
+
     let update_project = {
         let servers = servers.clone();
         let window = window.downgrade();
@@ -910,7 +989,7 @@ fn build_ui(app: &gtk::Application) {
         }
     };
     update_project(&rodina);
-    rodina.connect_toggled(update_project);
+    rodina.connect_toggled(update_project.clone());
     stage.append(&game);
     let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
     spacer.set_vexpand(true);
@@ -1155,7 +1234,14 @@ fn build_ui(app: &gtk::Application) {
         arizona_flags,
         rodina_flags,
     });
-    build_menu(&menu_button, &window, &status, &fields);
+    build_menu(&menu_button, &window, &status, &fields, {
+        let rodina = fields.rodina.downgrade();
+        move || {
+            if let Some(rodina) = rodina.upgrade() {
+                update_project(&rodina);
+            }
+        }
+    });
     let update_rows = move |runner: &gtk::DropDown| {
         let proton = runner.selected() == 0;
         proton_box.set_visible(proton);
@@ -1395,6 +1481,7 @@ fn build_ui(app: &gtk::Application) {
         let request_fields = fields.clone();
         let request_checks = update_checks.clone();
         let choosing_folder = choosing_folder.clone();
+        let request_status = status.clone();
         let start = Rc::new(move |settings: Settings, downloading: bool| {
             let (Some(play), Some(install), Some(settings_controls), Some(save)) = (
                 play.upgrade(),
@@ -1554,6 +1641,7 @@ fn build_ui(app: &gtk::Application) {
                 let choosing_folder = choosing_folder.clone();
                 let fields = request_fields.clone();
                 let start = start.clone();
+                let status = request_status.clone();
                 glib::MainContext::default().spawn_local(async move {
                     let chosen =
                         choose_storage_folder(&parent, &settings, project, "Скачать сюда").await;
@@ -1563,6 +1651,22 @@ fn build_ui(app: &gtk::Application) {
                         let Some(path) = folder.to_str().map(str::to_owned) else {
                             return;
                         };
+                        let default_prefix = settings.prefix_directory();
+                        if settings.prefix_override.is_empty()
+                            && !default_prefix.join("system.reg").is_file()
+                        {
+                            let prefix = folder.join("agl-rust-prefix");
+                            if let Err(error) = std::fs::create_dir(&prefix) {
+                                status.set_text(&format!(
+                                    "Не удалось создать папку Wine-префикса: {error}"
+                                ));
+                                return;
+                            }
+                            settings.prefix_override = prefix.to_string_lossy().into_owned();
+                            fields
+                                .prefix_override
+                                .replace(settings.prefix_override.clone());
+                        }
                         let destination = if settings.rodina {
                             &mut settings.rodina_root
                         } else {

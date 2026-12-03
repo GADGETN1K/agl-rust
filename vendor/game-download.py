@@ -34,10 +34,10 @@ def progress(stage, fraction=None):
     print(f"ARIZONA_PROGRESS\t{stage}\t{value}", flush=True)
 
 
-def request(url, headers=None):
+def request(url, headers=None, timeout=18):
     return urllib.request.urlopen(
         urllib.request.Request(url, headers={"User-Agent": "Arizona PC", **(headers or {})}),
-        timeout=18,
+        timeout=timeout,
     )
 
 
@@ -72,11 +72,11 @@ def files(node, source=(), dest=(), variant=None):
         yield from files(children, source, dest, variant)
 
 
-def load_manifest(mirrors, variant):
+def load_manifest(mirrors, variant, timeout=18):
     errors = []
     for base in mirrors:
         try:
-            with request(f"{base}/game.json") as response:
+            with request(f"{base}/game.json", timeout=timeout) as response:
                 raw = response.read(32 * BLOCK + 1)
             if len(raw) > 32 * BLOCK:
                 raise ValueError("манифест слишком большой")
@@ -250,7 +250,7 @@ def install(project, root, variant):
 
 
 def update_available(project, root, variant):
-    entries, _ = load_manifest(CDNS[project], variant if project == "arizona" else None)
+    entries, _ = load_manifest(CDNS[project], variant if project == "arizona" else None, timeout=6)
     owned = mod_paths(root)
     for _, parts, size, digest, kind in entries:
         if parts in owned:
