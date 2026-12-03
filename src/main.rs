@@ -748,6 +748,7 @@ fn build_ui(app: &gtk::Application) {
         .default_width(1120)
         .default_height(660)
         .build();
+    window.set_icon_name(Some("io.github.gadgetn1k.ArizonaLinuxLauncher"));
     window.add_css_class("app-shell");
     window.add_css_class("main-shell");
 
@@ -934,33 +935,48 @@ fn build_ui(app: &gtk::Application) {
         glib::ControlFlow::Continue
     });
 
-    for project in ["arizona", "rodina"] {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = sender.send(official_art_bytes(project, true).is_some());
-        });
+    let refresh_themes = {
         let rodina = rodina.downgrade();
         let artwork = artwork.downgrade();
         let foreground = foreground.downgrade();
-        glib::timeout_add_local(Duration::from_millis(250), move || {
-            let (Some(rodina), Some(artwork), Some(foreground)) =
-                (rodina.upgrade(), artwork.upgrade(), foreground.upgrade())
-            else {
+        move || {
+            if rodina.upgrade().is_none() {
                 return glib::ControlFlow::Break;
-            };
-            match receiver.try_recv() {
-                Ok(true) if rodina.is_active() == (project == "rodina") => {
-                    if let Some([background, characters]) = official_art(project) {
-                        artwork.set_paintable(Some(&background));
-                        foreground.set_paintable(Some(&characters));
-                    }
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
-                _ => {}
             }
-            glib::ControlFlow::Break
-        });
-    }
+            for project in ["arizona", "rodina"] {
+                let (sender, receiver) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = sender.send(official_art_bytes(project, true).is_some());
+                });
+                let rodina = rodina.clone();
+                let artwork = artwork.clone();
+                let foreground = foreground.clone();
+                glib::timeout_add_local(Duration::from_millis(250), move || {
+                    let (Some(rodina), Some(artwork), Some(foreground)) =
+                        (rodina.upgrade(), artwork.upgrade(), foreground.upgrade())
+                    else {
+                        return glib::ControlFlow::Break;
+                    };
+                    match receiver.try_recv() {
+                        Ok(true) if rodina.is_active() == (project == "rodina") => {
+                            if let Some([background, characters]) = official_art(project) {
+                                artwork.set_paintable(Some(&background));
+                                foreground.set_paintable(Some(&characters));
+                            }
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            return glib::ControlFlow::Continue
+                        }
+                        _ => {}
+                    }
+                    glib::ControlFlow::Break
+                });
+            }
+            glib::ControlFlow::Continue
+        }
+    };
+    refresh_themes();
+    glib::timeout_add_seconds_local(30 * 60, refresh_themes);
 
     let update_project = {
         let servers = servers.clone();

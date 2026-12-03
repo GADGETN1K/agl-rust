@@ -1,5 +1,6 @@
 """Read the background layers from the user's installed Arizona launcher."""
 import http.client
+import os
 import json
 import tempfile
 import shutil
@@ -87,6 +88,30 @@ def asset_url(base, value):
     return urljoin(base, value)
 
 
+def install_shortcut_icon(base, project):
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    icon = data_home / "icons/hicolor/256x256/apps/io.github.gadgetn1k.ArizonaLinuxLauncher.png"
+    try:
+        data = fetch(asset_url(base, project.get("logo")), 2 * 1024 * 1024)
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return
+        if icon.is_file() and icon.read_bytes() == data:
+            return
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=icon.parent, delete=False) as file:
+            temp = Path(file.name)
+            try:
+                file.write(data)
+                file.close()
+                temp.chmod(0o644)
+                temp.replace(icon)
+            finally:
+                temp.unlink(missing_ok=True)
+        (data_home / "icons/hicolor").touch()
+    except (OSError, ValueError, http.client.HTTPException):
+        pass
+
+
 def remote_layers(project_name, store):
     diagnostics = []
     for index, base in enumerate((
@@ -100,6 +125,8 @@ def remote_layers(project_name, store):
             project = find_project(json.loads(raw), project_name)
             if project is None:
                 raise ValueError(f"В манифесте отсутствует раздел {project_name}.")
+            if project_name == "arizona":
+                install_shortcut_icon(base, project)
             layers = []
             for key in ("bg", "character"):
                 stage = key
@@ -143,19 +170,19 @@ if len(sys.argv) > 5 and not download:
             imported = True
     sys.exit(0 if imported else 1)
 
-saved = store / project_name
-if saved.is_file() and 0 < saved.stat().st_size <= 60 * 1024 * 1024 + 8:
-    sys.stdout.buffer.write(saved.read_bytes())
-    sys.exit(0)
 seasonal = store / f"{project_name}-seasonal"
 if download:
     store.mkdir(parents=True, exist_ok=True)
-    attempt = store / f"{project_name}-seasonal-refresh"
-    if not attempt.exists() or time.time() - attempt.stat().st_mtime >= 1800:
+    attempt = store / f"{project_name}-seasonal-refresh-v2"
+    if not attempt.exists() or time.time() - attempt.stat().st_mtime >= 29 * 60:
         attempt.touch()
         layers = remote_layers(project_name, store)
         if layers:
             save_layers(store, seasonal.name, layers)
+saved = store / project_name
+if saved.is_file() and 0 < saved.stat().st_size <= 60 * 1024 * 1024 + 8:
+    sys.stdout.buffer.write(saved.read_bytes())
+    sys.exit(0)
 if seasonal.is_file() and 0 < seasonal.stat().st_size <= 60 * 1024 * 1024 + 8:
     sys.stdout.buffer.write(seasonal.read_bytes())
     sys.exit(0)

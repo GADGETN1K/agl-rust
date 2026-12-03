@@ -10,6 +10,7 @@ Source2:        README.md
 Source3:        CHANGELOG.md
 Source4:        Roboto-LICENSE
 Source5:        Roboto-NOTICE
+Source6:        io.github.gadgetn1k.ArizonaLinuxLauncher.png
 ExclusiveArch:  x86_64
 Requires:       gtk4 >= 4.8
 Requires:       python3 >= 3.11
@@ -29,6 +30,7 @@ Windows game clients run through Wine or Proton via umu.
 %install
 install -Dm755 %{SOURCE0} %{buildroot}%{_bindir}/agl-rust
 install -Dm644 %{SOURCE1} %{buildroot}%{_datadir}/applications/io.github.gadgetn1k.ArizonaLinuxLauncher.desktop
+install -Dm644 %{SOURCE6} %{buildroot}%{_datadir}/icons/hicolor/256x256/apps/io.github.gadgetn1k.ArizonaLinuxLauncher.png
 install -Dm644 %{SOURCE2} %{buildroot}%{_docdir}/agl-rust/README.md
 install -Dm644 %{SOURCE3} %{buildroot}%{_docdir}/agl-rust/CHANGELOG.md
 
@@ -38,6 +40,7 @@ install -Dm644 %{SOURCE5} %{buildroot}%{_licensedir}/agl-rust/Roboto-NOTICE
 %files
 %{_bindir}/agl-rust
 %{_datadir}/applications/io.github.gadgetn1k.ArizonaLinuxLauncher.desktop
+%{_datadir}/icons/hicolor/256x256/apps/io.github.gadgetn1k.ArizonaLinuxLauncher.png
 %doc %dir %{_docdir}/agl-rust
 %doc %{_docdir}/agl-rust/README.md
 %doc %{_docdir}/agl-rust/CHANGELOG.md

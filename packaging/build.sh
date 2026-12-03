@@ -23,11 +23,13 @@ mkdir -p "$output"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 desktop=packaging/io.github.gadgetn1k.ArizonaLinuxLauncher.desktop
+icon="${desktop%.desktop}.png"
 
 if [[ "$format" == all || "$format" == deb ]]; then
     root="$work/deb"
     install -Dm755 "$binary" "$root/usr/bin/agl-rust"
     install -Dm644 "$desktop" "$root/usr/share/applications/${desktop##*/}"
+    install -Dm644 "$icon" "$root/usr/share/icons/hicolor/256x256/apps/${icon##*/}"
     install -Dm644 README.md "$root/usr/share/doc/agl-rust/README.md"
     install -Dm644 CHANGELOG.md "$root/usr/share/doc/agl-rust/CHANGELOG.md"
     install -Dm644 vendor/roboto/LICENSE "$root/usr/share/doc/agl-rust/Roboto-LICENSE"
@@ -89,6 +91,7 @@ if [[ "$format" == all || "$format" == tar ]]; then
     archive="agl-rust-$version-linux-x86_64"
     install -Dm755 "$binary" "$work/$archive/agl-rust"
     install -Dm644 "$desktop" "$work/$archive/${desktop##*/}"
+    install -Dm644 "$icon" "$work/$archive/${icon##*/}"
     install -Dm644 README.md "$work/$archive/README.md"
     install -Dm644 CHANGELOG.md "$work/$archive/CHANGELOG.md"
     install -Dm644 vendor/roboto/LICENSE "$work/$archive/Roboto-LICENSE"
