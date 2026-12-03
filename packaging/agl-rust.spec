@@ -2,7 +2,7 @@ Name:           agl-rust
 Version:        %{agl_version}
 Release:        1%{?dist}
 Summary:        Linux launcher for Arizona RP and Rodina
-License:        LicenseRef-Unspecified AND Apache-2.0
+License:        LicenseRef-Unspecified AND Apache-2.0 AND OFL-1.1
 URL:            https://github.com/GADGETN1K/agl-rust
 Source0:        agl-rust
 Source1:        io.github.gadgetn1k.ArizonaLinuxLauncher.desktop
@@ -11,6 +11,7 @@ Source3:        CHANGELOG.md
 Source4:        Roboto-LICENSE
 Source5:        Roboto-NOTICE
 Source6:        io.github.gadgetn1k.ArizonaLinuxLauncher.png
+Source7:        Fira-OFL.txt
 ExclusiveArch:  x86_64
 Requires:       gtk4 >= 4.8
 Requires:       python3 >= 3.11
@@ -36,6 +37,7 @@ install -Dm644 %{SOURCE3} %{buildroot}%{_docdir}/agl-rust/CHANGELOG.md
 
 install -Dm644 %{SOURCE4} %{buildroot}%{_licensedir}/agl-rust/Roboto-LICENSE
 install -Dm644 %{SOURCE5} %{buildroot}%{_licensedir}/agl-rust/Roboto-NOTICE
+install -Dm644 %{SOURCE7} %{buildroot}%{_licensedir}/agl-rust/Fira-OFL.txt
 
 %files
 %{_bindir}/agl-rust
@@ -46,3 +48,4 @@ install -Dm644 %{SOURCE5} %{buildroot}%{_licensedir}/agl-rust/Roboto-NOTICE
 %doc %{_docdir}/agl-rust/CHANGELOG.md
 %license %{_licensedir}/agl-rust/Roboto-LICENSE
 %license %{_licensedir}/agl-rust/Roboto-NOTICE
+%license %{_licensedir}/agl-rust/Fira-OFL.txt

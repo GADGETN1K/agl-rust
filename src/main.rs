@@ -1075,10 +1075,6 @@ fn build_ui(app: &gtk::Application) {
     brand.add_css_class("game-title");
     brand.set_xalign(0.0);
     game.append(&brand);
-    let subtitle = gtk::Label::new(Some("ROLE PLAY"));
-    subtitle.add_css_class("game-subtitle");
-    subtitle.set_xalign(0.0);
-    game.append(&subtitle);
 
     let nickname = gtk::Entry::new();
     nickname.add_css_class("nickname");
@@ -2050,7 +2046,7 @@ fn main() -> glib::ExitCode {
         eprintln!("Не удалось установить значки AGL Rust: {error}");
     }
     if let Err(error) = fonts::register(&launch::cache_dir()) {
-        eprintln!("Не удалось загрузить Roboto: {error}");
+        eprintln!("Не удалось загрузить встроенные шрифты: {error}");
     }
     let app = gtk::Application::builder()
         .application_id("io.github.gadgetn1k.ArizonaLinuxLauncher")

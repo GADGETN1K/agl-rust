@@ -101,15 +101,11 @@
 }
 .game-title {
   color: @text;
-  font-size: 64px;
+  font-family: "Fira Sans Condensed", "Roboto", sans-serif;
+  font-size: 74px;
   font-weight: 900;
-  letter-spacing: -2px;
-}
-.game-subtitle {
-  color: @accent;
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 7px;
+  letter-spacing: 0.3px;
+  margin-bottom: 5px;
 }
 .app-shell .project-tabs button {
   min-width: 62px;
@@ -240,7 +236,7 @@
 .news-cover-frame { min-width: 192px; min-height: 106px; }
 .app-shell.wide .stage { padding: 38px 56px; }
 .app-shell.wide .game-overview { margin-top: 44px; }
-.app-shell.wide .game-title { font-size: 80px; }
+.app-shell.wide .game-title { font-size: 90px; }
 .app-shell.wide .online-count { font-size: 30px; }
 .app-shell.wide .news-cover-frame { min-width: 248px; min-height: 137px; }
 .app-shell.wide .news-caption { font-size: 15px; }
@@ -249,14 +245,14 @@
 
 .app-shell.narrow .stage { padding: 20px; }
 .app-shell.narrow .game-overview { margin-top: 16px; }
-.app-shell.narrow .game-title { font-size: 48px; }
+.app-shell.narrow .game-title { font-size: 54px; }
 .app-shell.narrow .news-cover-frame { min-width: 160px; min-height: 88px; }
 .app-shell.narrow .launch-bar .play { min-width: 124px; }
 .app-shell.narrow .connection .server-picker > button { min-width: 122px; }
 
 .app-shell.short .stage { padding-top: 14px; padding-bottom: 14px; }
 .app-shell.short .game-overview { margin-top: 8px; }
-.app-shell.short .game-title { font-size: 48px; }
+.app-shell.short .game-title { font-size: 54px; }
 .app-shell.short .news-cover-frame { min-height: 84px; }
 
 .main-shell headerbar {
@@ -398,7 +394,6 @@
 .server-check { color: @accent; }
 
 /* Родина uses its own accent with the same neutral surfaces. */
-.app-shell.rodina-theme .game-subtitle,
 .app-shell.rodina-theme .server-check,
 .main-shell.rodina-theme .launch-bar .play,
 .mods-shell.rodina-theme button.mod-action.suggested-action {

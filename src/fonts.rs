@@ -4,7 +4,7 @@ use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-const FONTS: [(&str, &[u8]); 5] = [
+const FONTS: [(&str, &[u8]); 6] = [
     (
         "Roboto-Light.ttf",
         include_bytes!("../vendor/roboto/Roboto-Light.ttf"),
@@ -25,6 +25,10 @@ const FONTS: [(&str, &[u8]); 5] = [
         "Roboto-Black.ttf",
         include_bytes!("../vendor/roboto/Roboto-Black.ttf"),
     ),
+    (
+        "FiraSansCondensed-Heavy.ttf",
+        include_bytes!("../vendor/fira/FiraSansCondensed-Heavy.ttf"),
+    ),
 ];
 
 #[link(name = "fontconfig")]
@@ -34,7 +38,7 @@ extern "C" {
 }
 
 pub fn register(cache: &Path) -> io::Result<()> {
-    let directory = cache.join("roboto-2.137");
+    let directory = cache.join("fonts");
     fs::create_dir_all(&directory)?;
     // Use this process's Fontconfig configuration before GTK creates a font map.
     let config = unsafe { FcConfigGetCurrent() };

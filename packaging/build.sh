@@ -34,6 +34,7 @@ if [[ "$format" == all || "$format" == deb ]]; then
     install -Dm644 CHANGELOG.md "$root/usr/share/doc/agl-rust/CHANGELOG.md"
     install -Dm644 vendor/roboto/LICENSE "$root/usr/share/doc/agl-rust/Roboto-LICENSE"
     install -Dm644 vendor/roboto/NOTICE "$root/usr/share/doc/agl-rust/Roboto-NOTICE"
+    install -Dm644 vendor/fira/OFL.txt "$root/usr/share/doc/agl-rust/Fira-OFL.txt"
     mkdir -p "$root/DEBIAN"
     glibc_version=$(readelf --version-info "$binary" |
         sed -nE 's/.*Name: GLIBC_([0-9.]+) .*/\1/p' | sort -V | tail -n 1)
@@ -80,6 +81,7 @@ if [[ "$format" == all || "$format" == rpm ]]; then
     install -Dm644 CHANGELOG.md "$rpm_root/SOURCES/CHANGELOG.md"
     install -Dm644 vendor/roboto/LICENSE "$rpm_root/SOURCES/Roboto-LICENSE"
     install -Dm644 vendor/roboto/NOTICE "$rpm_root/SOURCES/Roboto-NOTICE"
+    install -Dm644 vendor/fira/OFL.txt "$rpm_root/SOURCES/Fira-OFL.txt"
     rpmbuild -bb --target x86_64 \
         --define "_topdir $rpm_root" \
         --define "agl_version $version" \
@@ -97,6 +99,7 @@ if [[ "$format" == all || "$format" == tar ]]; then
     install -Dm644 CHANGELOG.md "$work/$archive/CHANGELOG.md"
     install -Dm644 vendor/roboto/LICENSE "$work/$archive/Roboto-LICENSE"
     install -Dm644 vendor/roboto/NOTICE "$work/$archive/Roboto-NOTICE"
+    install -Dm644 vendor/fira/OFL.txt "$work/$archive/Fira-OFL.txt"
     tar --sort=name --owner=0 --group=0 -C "$work" -czf "$output/$archive.tar.gz" "$archive"
 fi
 
@@ -112,6 +115,7 @@ if [[ "$format" == arch ]]; then
     install -m644 -t "$arch_root" "$desktop" "$icon" README.md CHANGELOG.md
     install -m644 vendor/roboto/LICENSE "$arch_root/Roboto-LICENSE"
     install -m644 vendor/roboto/NOTICE "$arch_root/Roboto-NOTICE"
+    install -m644 vendor/fira/OFL.txt "$arch_root/Fira-OFL.txt"
     (
         cd "$arch_root"
         PKGDEST="$output" PKGEXT='.pkg.tar.zst' makepkg --force --nodeps --noconfirm

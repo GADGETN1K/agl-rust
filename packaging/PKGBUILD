@@ -4,7 +4,7 @@ pkgrel=1
 pkgdesc='Native Linux launcher for Arizona RP and Rodina'
 arch=('x86_64')
 url='https://github.com/GADGETN1K/agl-rust'
-license=('LicenseRef-Unspecified' 'Apache-2.0')
+license=('LicenseRef-Unspecified' 'Apache-2.0' 'OFL-1.1')
 depends=('bash' 'fontconfig' 'glibc' 'gtk4>=4.8' 'python>=3.11')
 optdepends=('wine: run the game with system Wine'
             'umu-launcher: run the game with Proton'
@@ -21,5 +21,5 @@ package() {
     install -Dm644 "$startdir/$desktop.desktop" "$pkgdir/usr/share/applications/$desktop.desktop"
     install -Dm644 "$startdir/$desktop.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/$desktop.png"
     install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" "$startdir/README.md" "$startdir/CHANGELOG.md"
-    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$startdir/Roboto-LICENSE" "$startdir/Roboto-NOTICE"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$startdir/Roboto-LICENSE" "$startdir/Roboto-NOTICE" "$startdir/Fira-OFL.txt"
 }

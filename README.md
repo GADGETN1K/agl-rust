@@ -95,3 +95,5 @@ cargo build --release --locked
 GitHub Actions собирает бинарник на Debian 12 и упаковывает его в DEB, RPM, пакет pacman и переносной архив. При пуше тега вида `v0.1.1` workflow сверяет версию с `Cargo.toml` и публикует файлы с `SHA256SUMS`. Текст релиза берётся из [истории изменений](CHANGELOG.md).
 
 В интерфейс встроен [Roboto 2](https://github.com/googlefonts/roboto-2) под лицензией [Apache 2.0](vendor/roboto/LICENSE).
+
+Для заголовков Arizona и Родины используется Fira Sans Condensed Heavy под [SIL Open Font License 1.1](vendor/fira/OFL.txt).
