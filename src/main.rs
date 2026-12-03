@@ -32,7 +32,6 @@ struct Fields {
     prefix_override: std::cell::RefCell<String>,
     discord_bridge: gtk::CheckButton,
     auto_cleanup: gtk::CheckButton,
-    debug_wine: gtk::CheckButton,
     nickname: gtk::Entry,
     server: Rc<ServerPicker>,
     rodina_server: Rc<ServerPicker>,
@@ -61,7 +60,6 @@ impl Fields {
             prefix_override: self.prefix_override.borrow().clone(),
             discord_bridge: self.discord_bridge.is_active(),
             auto_cleanup: self.auto_cleanup.is_active(),
-            debug_wine: self.debug_wine.is_active(),
             nickname: self.nickname.text().into(),
             server: self.server.active_id().unwrap_or_default(),
             rodina_server: self.rodina_server.active_id().unwrap_or_default(),
@@ -1356,16 +1354,14 @@ fn build_ui(app: &gtk::Application) {
     });
 
     let settings_layout = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let settings_body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    settings_body.set_vexpand(true);
     let settings_pages = gtk::Stack::new();
-    settings_pages.set_hexpand(true);
-    let navigation = gtk::StackSidebar::new();
-    navigation.set_stack(&settings_pages);
-    navigation.add_css_class("settings-navigation");
-    settings_body.append(&navigation);
-    settings_body.append(&settings_pages);
-    settings_layout.append(&settings_body);
+    settings_pages.set_vexpand(true);
+    let navigation = gtk::StackSwitcher::new();
+    navigation.set_stack(Some(&settings_pages));
+    navigation.add_css_class("project-tabs");
+    navigation.add_css_class("dialog-tabs");
+    settings_layout.append(&navigation);
+    settings_layout.append(&settings_pages);
     preferences.set_child(Some(&settings_layout));
     let controls = gtk::Box::new(gtk::Orientation::Vertical, 10);
     controls.add_css_class("settings-card");
@@ -1481,12 +1477,6 @@ fn build_ui(app: &gtk::Application) {
         "Передаёт статус из игры в запущенный Discord. В игре включи настройку Discord.",
     ));
     compatibility.append(&discord_bridge);
-    let debug_wine = gtk::CheckButton::with_label("Диагностика запуска Wine");
-    debug_wine.set_active(settings.debug_wine);
-    debug_wine.set_tooltip_text(Some(
-        "Записывает расширенные сообщения Wine в журнал запуска.",
-    ));
-    compatibility.append(&debug_wine);
     let fps_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     fps_row.append(&gtk::Label::new(Some("Лимит FPS · 0 без ограничения")));
     let fps = gtk::SpinButton::with_range(0.0, 1000.0, 1.0);
@@ -1540,6 +1530,7 @@ fn build_ui(app: &gtk::Application) {
     let save = gtk::Button::with_label("Сохранить настройки");
     let log = gtk::Button::with_label("Открыть журнал");
     save.add_css_class("suggested-action");
+    tools.add_css_class("settings-actions");
     tools.append(&log);
     tools.append(&save);
     let settings_footer = gtk::Box::new(gtk::Orientation::Horizontal, 16);
@@ -1561,7 +1552,6 @@ fn build_ui(app: &gtk::Application) {
         prefix_override: std::cell::RefCell::new(settings.prefix_override.clone()),
         discord_bridge,
         auto_cleanup,
-        debug_wine,
         nickname: nickname.clone(),
         server,
         rodina_server,
@@ -1625,7 +1615,7 @@ fn build_ui(app: &gtk::Application) {
         .arizona_flags
         .iter()
         .chain(&fields.rodina_flags)
-        .chain([&fields.auto_cleanup, &fields.debug_wine])
+        .chain([&fields.auto_cleanup])
     {
         let fields = Rc::downgrade(&fields);
         let status = status.downgrade();

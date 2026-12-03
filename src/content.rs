@@ -475,7 +475,8 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
         pages.add_titled(&page, Some("community"), "Неофициальные");
         let tabs = gtk::StackSwitcher::new();
         tabs.set_stack(Some(&pages));
-        tabs.set_halign(gtk::Align::Start);
+        tabs.add_css_class("project-tabs");
+        tabs.add_css_class("dialog-tabs");
         content.append(&tabs);
         content.append(&pages);
         Some(state)

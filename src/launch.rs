@@ -43,7 +43,6 @@ pub struct Settings {
     pub prefix_override: String,
     pub discord_bridge: bool,
     pub auto_cleanup: bool,
-    pub debug_wine: bool,
     pub nickname: String,
     pub server: String,
     pub rodina_server: String,
@@ -375,9 +374,6 @@ impl Settings {
         let mut command = self.runner_command()?;
         if reset_wine {
             command.env("ARIZONA_RESET_WINE", "1");
-        }
-        if self.debug_wine {
-            command.env("WINEDEBUG", "warn+all,+seh");
         }
         let server = if self.rodina {
             &self.rodina_server
