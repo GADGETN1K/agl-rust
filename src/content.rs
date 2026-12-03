@@ -400,6 +400,7 @@ fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
         "Скрипт для рынка Arizona PC. После установки введи /crr в чате игры.",
     );
     card.set_halign(gtk::Align::Start);
+    card.set_valign(gtk::Align::Start);
     card.set_width_request(264);
     request("arzmarket-cover", "arizona", {
         let picture = picture.downgrade();
