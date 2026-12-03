@@ -75,6 +75,7 @@ if [[ "$format" == all || "$format" == rpm ]]; then
     rpm_root="$work/rpm"
     install -Dm755 "$binary" "$rpm_root/SOURCES/agl-rust"
     install -Dm644 "$desktop" "$rpm_root/SOURCES/${desktop##*/}"
+    install -Dm644 "$icon" "$rpm_root/SOURCES/${icon##*/}"
     install -Dm644 README.md "$rpm_root/SOURCES/README.md"
     install -Dm644 CHANGELOG.md "$rpm_root/SOURCES/CHANGELOG.md"
     install -Dm644 vendor/roboto/LICENSE "$rpm_root/SOURCES/Roboto-LICENSE"
