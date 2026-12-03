@@ -154,7 +154,7 @@ pub fn check_update(project: &str, directory: &Path, flags: &[String]) -> Update
     let Ok(mut child) = command.spawn() else {
         return UpdateState::Unavailable;
     };
-    let deadline = Instant::now() + Duration::from_secs(25);
+    let deadline = Instant::now() + Duration::from_secs(300);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -177,7 +177,7 @@ pub fn check_update(project: &str, directory: &Path, flags: &[String]) -> Update
     if let Ok(mut log) = open_log() {
         let _ = writeln!(
             log,
-            "Проверка обновлений {project} не завершилась за 25 секунд."
+            "Проверка обновлений {project} не завершилась за 5 минут."
         );
     }
     UpdateState::Unavailable

@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import os
 import tempfile
 import urllib.request
@@ -19,7 +20,7 @@ def preview(url, category="news"):
         quote(address.query, safe="=&%+;:/?,-._~"),
         "",
     ))
-    limit = 3 * 1024 * 1024
+    limit = (12 if category == "mods" else 3) * 1024 * 1024
     try:
         cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
         cache = cache / "arizona-linux-launcher" / category
@@ -49,5 +50,5 @@ def preview(url, category="news"):
             finally:
                 temporary.unlink(missing_ok=True)
         return str(path)
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return ""

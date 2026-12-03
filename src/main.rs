@@ -155,7 +155,7 @@ fn show_game_state(play: &gtk::Button, status: &gtk::Label, installed: bool, upd
         ("Обновить", "Сборка не скачана")
     } else {
         match update {
-            UpdateState::Checking => ("Проверка…", "Проверка обновлений…"),
+            UpdateState::Checking => ("Играть", "Проверка обновлений в фоне…"),
             UpdateState::Current => ("Играть", "Готов к запуску"),
             UpdateState::Available => ("Обновить", "Требуется обновление"),
             UpdateState::Unavailable => ("Играть", "Проверка обновлений недоступна"),
@@ -1910,8 +1910,6 @@ fn build_ui(app: &gtk::Application) {
                 let update = update_checks[usize::from(fields.rodina.is_active())].get();
                 play.set_label(if !installed || update == UpdateState::Available {
                     "Обновить"
-                } else if update == UpdateState::Checking {
-                    "Проверка…"
                 } else if reset_wine.get() {
                     "Перезапустить Wine"
                 } else {
@@ -1962,9 +1960,6 @@ fn build_ui(app: &gtk::Application) {
                     .flatten()
                     .any(std::path::Path::is_dir);
             let update = request_checks[usize::from(settings.rodina)].get();
-            if !reselect_disk && !installing && installed && update == UpdateState::Checking {
-                return;
-            }
             let downloading = installing || !installed || update == UpdateState::Available;
             let has_partial_download = game_directory.join(".arizona-parts").is_dir();
             if reselect_disk

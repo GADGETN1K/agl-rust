@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -249,21 +250,73 @@ def install(project, root, variant):
         progress("Файлы игры готовы", 1.0)
 
 
+def update_check_cache(project, root):
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    key = hashlib.sha256(os.fsencode(root.resolve())).hexdigest()
+    return cache / "arizona-linux-launcher" / "update-checks" / f"{project}-{key}.json"
+
+
+def file_stamp(info):
+    return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def save_update_check(cache, records):
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cache.parent, delete=False) as file:
+            temporary = Path(file.name)
+            try:
+                json.dump(records, file)
+                file.close()
+                temporary.replace(cache)
+            finally:
+                temporary.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def update_available(project, root, variant):
     entries, _ = load_manifest(CDNS[project], variant if project == "arizona" else None, timeout=6)
     owned = mod_paths(root)
+    cache = update_check_cache(project, root)
+    try:
+        previous = json.loads(cache.read_text(encoding="utf-8"))
+        if not isinstance(previous, dict):
+            previous = {}
+    except (OSError, ValueError):
+        previous = {}
+    records = {}
+    pending = []
     for _, parts, size, digest, kind in entries:
         if parts in owned:
             continue
         target = root.joinpath(*parts)
-        if kind == "res" and target.is_file() and not target.is_symlink():
-            continue
-        if not check(target, size, digest):
+        if target.is_symlink() or not target.is_file():
             return True
+        if kind == "res":
+            continue
+        info = target.stat()
+        if info.st_size != size:
+            return True
+        key = "/".join(parts)
+        stamp = file_stamp(info)
+        cached = previous.get(key)
+        if isinstance(cached, list) and cached[1:] == stamp:
+            if cached[0] != digest:
+                return True
+            records[key] = cached
+        else:
+            pending.append((key, target, size, digest, stamp))
+    for key, target, size, digest, stamp in pending:
+        if not check(target, size, digest) or file_stamp(target.stat()) != stamp:
+            return True
+        records[key] = [digest, *stamp]
+    if records != previous:
+        save_update_check(cache, records)
     return False
 
 
-if __name__ == "__main__" and sys.argv[1] not in ("mod-install", "mod-remove"):
+if __name__ == "__main__" and sys.argv[1] not in ("mod-install", "mod-remove", "mods"):
     try:
         if sys.argv[1] == "--check":
             project, directory, variant = sys.argv[2:]

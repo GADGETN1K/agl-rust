@@ -16,10 +16,10 @@ MOD_CDN = {
 }
 
 
-def get_mod_files(project, mod_id):
+def get_mod_files(project, mod_id, timeout=18):
     for base in MOD_API:
         try:
-            with request(f"{base}/{project}/{mod_id}") as response:
+            with request(f"{base}/{project}/{mod_id}", timeout=timeout) as response:
                 data = response.read(8 * BLOCK + 1)
             if len(data) > 8 * BLOCK:
                 raise ValueError("манифест слишком большой")
@@ -61,26 +61,32 @@ def restore_mod(root, record):
     shutil.rmtree(record)
 
 
-def modloader_installed(root):
+def loader_installed(root, name):
     for directory in (root, *(path for path in root.iterdir()
                               if path.name.casefold() == "scripts" and path.is_dir())):
         for path in directory.iterdir():
-            if path.name.casefold() == "modloader.asi" and path.is_file() and path.stat().st_size > 0:
+            if path.name.casefold() == f"{name}.asi" and path.is_file() and path.stat().st_size > 0:
                 return True
     return False
 
 
-def check_mod_dependencies(root, entries):
+def required_loaders(entries):
     paths = {tuple(part.casefold() for part in destination)
              for _, destination, _, _, _ in entries}
-    installs_loader = bool(paths & {("modloader.asi",), ("scripts", "modloader.asi")})
-    uses_loader = any(
-        (len(path) > 1 and path[0] == "modloader")
-        or (len(path) > 2 and path[:2] == ("scripts", "modloader"))
-        for path in paths
-    )
-    if uses_loader and not installs_loader and not modloader_installed(root):
-        raise RuntimeError("Для этого мода нужен ModLoader. Сначала установи его для этой сборки.")
+    for loader in ("modloader", "moonloader"):
+        binary = f"{loader}.asi"
+        if paths & {(binary,), ("scripts", binary)}:
+            continue
+        if any((len(path) > 1 and path[0] == loader)
+               or (len(path) > 2 and path[:2] == ("scripts", loader)) for path in paths):
+            yield loader
+
+
+def check_mod_dependencies(root, entries):
+    names = {"modloader": "ModLoader", "moonloader": "MoonLoader"}
+    for loader in required_loaders(entries):
+        if not loader_installed(root, loader):
+            raise RuntimeError(f"Для этого мода нужен {names[loader]}. Сначала установи его для этой сборки.")
 
 
 def install_mod(project, root, mod_id, record):
@@ -155,7 +161,7 @@ def change_mod(action, project, root, mod_id):
             restore_mod(root, record)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and sys.argv[1] in ("mod-install", "mod-remove"):
     try:
         action, project, directory, mod_id = sys.argv[1:]
         change_mod(action, project, Path(directory), mod_id)

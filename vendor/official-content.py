@@ -21,7 +21,7 @@ def line(value):
     return " ".join(str(value or "").split())
 
 
-kind, project = sys.argv[1:]
+kind, project = sys.argv[1:3]
 if project not in ("arizona", "rodina"):
     sys.exit(1)
 if kind == "news":
@@ -59,33 +59,72 @@ elif kind == "mods":
     except (OSError, ValueError):
         base = "https://arz-api-samp-reserve.s-amp.com/launcher/mods/"
         catalog = fetch(base + project)
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "arizona-linux-launcher"
+    try:
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / f"mods-catalog-{project}.json").write_text(json.dumps(catalog), encoding="utf-8")
+    except OSError:
+        pass
+
+    def cover_for(entry, mod_id):
+        urls = []
+        for field in ("image", "imageUrl", "cover", "coverUrl", "preview", "previewUrl", "thumbnail", "thumbnailUrl", "img"):
+            value = entry.get(field)
+            if isinstance(value, dict):
+                value = value.get("url") or value.get("src")
+            if not isinstance(value, str) or not value.strip():
+                continue
+            value = value.strip()
+            try:
+                scheme = urlsplit(value).scheme
+            except ValueError:
+                continue
+            if scheme or value.startswith(("//", "/")):
+                urls.append(urljoin(base, value))
+            else:
+                urls.extend(f"{cdn}/{mod_id}/{value}" for cdn in MOD_CDN[project])
+                urls.extend(f"{cdn}/{value}" for cdn in MOD_CDN[project])
+                urls.append(urljoin(base, value))
+        for url in dict.fromkeys(urls):
+            if cover := preview(url, "mods"):
+                return cover
+        return "" if urls else None
+
+    def dependencies(mod_id):
+        try:
+            return ",".join(required_loaders(get_mod_files(project, mod_id, timeout=5)))
+        except RuntimeError:
+            return "unknown"
+
     seen = set()
-    covers = {}
-    index = 0
+    mods = []
     for entry in catalog.get("topOfMonth", []) + catalog.get("mods", []):
-        key = entry.get("id")
+        key = str(entry.get("id") or "")
         title = line(entry.get("title") or entry.get("name"))
-        key = str(key or "")
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", key) or key in seen or not title or entry.get("visible") is False:
             continue
         seen.add(key)
         description = line(entry.get("shortDescription") or entry.get("description"))
         author = line(entry.get("author"))
         print(f"mod\t{key}\t{title}\t{author}\t{description[:240]}", flush=True)
-        image = str(entry.get("image") or entry.get("imageUrl") or "").strip()
-        if image:
-            covers[index] = urljoin(base, image)
-        index += 1
+        mods.append((key, entry))
     print("catalog-ready", flush=True)
-    loaded = 0
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        jobs = {pool.submit(preview, url, "mods"): index for index, url in covers.items()}
+    with ThreadPoolExecutor(max_workers=6) as covers, ThreadPoolExecutor(max_workers=6) as checks:
+        jobs = {covers.submit(cover_for, entry, key): ("cover", index)
+                for index, (key, entry) in enumerate(mods)}
+        jobs.update({checks.submit(dependencies, key): ("requires", index)
+                     for index, (key, _) in enumerate(mods)})
+        attempted = 0
+        available = 0
         for job in as_completed(jobs):
-            cover = job.result()
-            if cover:
-                loaded += 1
-                print(f"cover\t{jobs[job]}\t{cover}", flush=True)
-    print(f"covers-ready\t{len(covers)}\t{loaded}", flush=True)
+            kind, index = jobs[job]
+            result = job.result()
+            if kind == "requires" or result:
+                print(f"{kind}\t{index}\t{result}", flush=True)
+            if kind == "cover":
+                attempted += result is not None
+                available += bool(result)
+    print(f"covers-ready\t{attempted}\t{available}", flush=True)
 
 else:
     sys.exit(1)

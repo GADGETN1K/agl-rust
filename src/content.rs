@@ -215,6 +215,75 @@ fn mod_button(
     button
 }
 
+fn installed_loaders(directory: &std::path::Path) -> u8 {
+    let entries = |path: &std::path::Path| {
+        std::fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+    };
+    let mut loaders = 0;
+    for entry in entries(directory).chain(
+        entries(directory)
+            .filter(|entry| entry.file_name().eq_ignore_ascii_case("scripts"))
+            .flat_map(|entry| entries(&entry.path())),
+    ) {
+        let name = entry.file_name();
+        let kind = if name.eq_ignore_ascii_case("modloader.asi") {
+            1
+        } else if name.eq_ignore_ascii_case("moonloader.asi") {
+            2
+        } else {
+            continue;
+        };
+        if entry
+            .path()
+            .metadata()
+            .is_ok_and(|info| info.is_file() && info.len() > 0)
+        {
+            loaders |= kind;
+        }
+    }
+    loaders
+}
+
+struct ModCard {
+    picture: glib::WeakRef<gtk::Picture>,
+    button: glib::WeakRef<gtk::Button>,
+    record: std::path::PathBuf,
+    requires: Option<u8>,
+}
+
+impl ModCard {
+    fn refresh_action(&self, installed: u8) {
+        let (Some(button), Some(required)) = (self.button.upgrade(), self.requires) else {
+            return;
+        };
+        if matches!(button.label().as_deref(), Some("Установка…" | "Удаление…"))
+        {
+            return;
+        }
+        let missing = if self.record.is_dir() {
+            0
+        } else {
+            required & !installed
+        };
+        let reason = match missing {
+            1 => Some("Требуется ModLoader"),
+            2 => Some("Требуется MoonLoader"),
+            3 => Some("Нужны ModLoader и MoonLoader"),
+            _ => None,
+        };
+        button.set_tooltip_text(reason);
+        button.set_label(reason.unwrap_or(if self.record.is_dir() {
+            "Удалить"
+        } else {
+            "Установить"
+        }));
+        button.set_sensitive(reason.is_none());
+    }
+}
+
 pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
     let Some(directory) = crate::launch::installed_game(project) else {
         return;
@@ -284,6 +353,10 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                 concat!(
                     include_str!("../vendor/image-cache.py"),
                     "\n",
+                    include_str!("../vendor/game-download.py"),
+                    "\n",
+                    include_str!("../vendor/game-mods.py"),
+                    "\n",
                     include_str!("../vendor/official-content.py")
                 ),
                 "mods",
@@ -307,13 +380,29 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
         let _ = process.wait();
     });
 
-    let mut pictures = Vec::<gtk::glib::WeakRef<gtk::Picture>>::new();
+    let mut cards = Vec::<ModCard>::new();
+    let mut loaders = installed_loaders(&directory);
+    let mut next_loader_check = std::time::Instant::now();
+    let mut finished = false;
     let mut catalog_ready = false;
     let mut rendered_covers = 0;
     glib::timeout_add_local(Duration::from_millis(100), move || {
         let (Some(status), Some(list)) = (status.upgrade(), list.upgrade()) else {
             return glib::ControlFlow::Break;
         };
+        if std::time::Instant::now() >= next_loader_check {
+            next_loader_check = std::time::Instant::now() + Duration::from_secs(2);
+            let current = installed_loaders(&directory);
+            if current != loaders {
+                loaders = current;
+                for card in &cards {
+                    card.refresh_action(loaders);
+                }
+            }
+        }
+        if finished {
+            return glib::ControlFlow::Continue;
+        }
         for _ in 0..24 {
             let line = match receiver.try_recv() {
                 Ok(line) => line,
@@ -322,12 +411,19 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                     if !catalog_ready {
                         status.set_text("Каталог модификаций недоступен.");
                     }
-                    return glib::ControlFlow::Break;
+                    finished = true;
+                    for card in &mut cards {
+                        if card.requires.is_none() {
+                            card.requires = Some(0);
+                            card.refresh_action(loaders);
+                        }
+                    }
+                    return glib::ControlFlow::Continue;
                 }
             };
             if line == "catalog-ready" {
                 catalog_ready = true;
-                status.set_text(if pictures.is_empty() {
+                status.set_text(if cards.is_empty() {
                     "Для этого проекта нет доступных модификаций."
                 } else {
                     ""
@@ -351,13 +447,17 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                 let thumbnail = gtk::Overlay::new();
                 let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 frame.set_size_request(180, 132);
+                let placeholder = gtk::Image::from_icon_name("image-x-generic-symbolic");
+                placeholder.set_pixel_size(28);
+                placeholder.set_vexpand(true);
+                placeholder.set_valign(gtk::Align::Center);
+                frame.append(&placeholder);
                 thumbnail.set_child(Some(&frame));
                 thumbnail.add_css_class("mod-thumbnail");
                 thumbnail.set_overflow(gtk::Overflow::Hidden);
                 thumbnail.set_valign(gtk::Align::Center);
                 thumbnail.add_overlay(&cover);
                 card.append(&thumbnail);
-                pictures.push(cover.downgrade());
 
                 let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
                 body.set_hexpand(true);
@@ -391,13 +491,40 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                 card.append(&body);
                 let action = mod_button(project, &directory, id, &status);
                 action.set_halign(gtk::Align::Start);
+                let record = directory.join(".arizona-mods").join(format!("mod-{id}"));
+                if !record.is_dir() {
+                    action.set_label("Проверка…");
+                    action.set_sensitive(false);
+                }
+                cards.push(ModCard {
+                    picture: cover.downgrade(),
+                    button: action.downgrade(),
+                    record,
+                    requires: None,
+                });
                 card.append(&action);
                 list.insert(&card, -1);
+            } else if let Some((index, requirements)) = line
+                .strip_prefix("requires\t")
+                .and_then(|line| line.split_once('\t'))
+            {
+                if let Some(card) = index
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|index| cards.get_mut(index))
+                {
+                    card.requires = Some(
+                        u8::from(requirements.split(',').any(|name| name == "modloader"))
+                            | (u8::from(requirements.split(',').any(|name| name == "moonloader"))
+                                << 1),
+                    );
+                    card.refresh_action(loaders);
+                }
             } else if let Some((available, cached)) = line
                 .strip_prefix("covers-ready\t")
                 .and_then(|line| line.split_once('\t'))
             {
-                if rendered_covers == 0 && !pictures.is_empty() {
+                if rendered_covers == 0 && !cards.is_empty() {
                     let message = if available == "0" {
                         "В каталоге нет ссылок на обложки."
                     } else if cached == "0" {
@@ -414,8 +541,8 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                 let picture = index
                     .parse::<usize>()
                     .ok()
-                    .and_then(|index| pictures.get(index))
-                    .and_then(gtk::glib::WeakRef::upgrade);
+                    .and_then(|index| cards.get(index))
+                    .and_then(|card| card.picture.upgrade());
                 if let Some(picture) = picture {
                     if let Ok(texture) = gtk::gdk::Texture::from_filename(path) {
                         picture.set_paintable(Some(&texture));
