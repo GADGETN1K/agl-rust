@@ -112,6 +112,7 @@ fn mod_button(
     directory: &std::path::Path,
     id: &str,
     status: &gtk::Label,
+    auto_cleanup: bool,
 ) -> gtk::Button {
     let directory = directory.to_owned();
     let id = id.to_owned();
@@ -169,6 +170,7 @@ fn mod_button(
                 ])
                 .arg(directory)
                 .arg(id)
+                .env("AGL_AUTO_CLEANUP", if auto_cleanup { "1" } else { "0" })
                 .output()
                 .map_err(|error| error.to_string())
                 .and_then(|output| {
@@ -253,6 +255,7 @@ struct ModCard {
     button: glib::WeakRef<gtk::Button>,
     record: std::path::PathBuf,
     requires: Option<u8>,
+    auto_cleanup: bool,
     requirements_hint: Option<glib::WeakRef<gtk::Label>>,
     cleanup_confirm: Option<glib::WeakRef<gtk::CheckButton>>,
 }
@@ -275,6 +278,9 @@ impl ModCard {
             1 => Some("Требуется ModLoader"),
             2 => Some("Требуется MoonLoader"),
             3 => Some("Нужны ModLoader и MoonLoader"),
+            _ if !self.record.is_dir() && self.auto_cleanup => {
+                Some("Отключи «Автоочистку» в настройках запуска AGL Rust.")
+            }
             _ if !self.record.is_dir()
                 && self
                     .cleanup_confirm
@@ -368,7 +374,9 @@ fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
     });
     cleanup.set_active(!shared_install);
     cleanup.set_sensitive(shared_install);
-    body.append(&cleanup);
+    if shared_install {
+        body.append(&cleanup);
+    }
     let hint = gtk::Label::new(None);
     hint.add_css_class("secondary-text");
     hint.set_wrap(true);
@@ -379,7 +387,8 @@ fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
     status.set_wrap(true);
     status.set_xalign(0.0);
 
-    let install = mod_button("arizona", directory, ID, &status);
+    let auto_cleanup = crate::launch::Settings::load().is_ok_and(|settings| settings.auto_cleanup);
+    let install = mod_button("arizona", directory, ID, &status, auto_cleanup);
     install.set_halign(gtk::Align::Start);
     body.append(&install);
     card.append(&body);
@@ -390,6 +399,7 @@ fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
         button: install.downgrade(),
         record: directory.join(".arizona-mods").join(format!("mod-{ID}")),
         requires: Some(2),
+        auto_cleanup,
         requirements_hint: Some(hint.downgrade()),
         cleanup_confirm: Some(cleanup.downgrade()),
     };
@@ -626,7 +636,7 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                     body.append(&description);
                 }
                 card.append(&body);
-                let action = mod_button(project, &directory, id, &status);
+                let action = mod_button(project, &directory, id, &status, false);
                 action.set_halign(gtk::Align::Start);
                 let record = directory.join(".arizona-mods").join(format!("mod-{id}"));
                 if !record.is_dir() {
@@ -638,6 +648,7 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                     button: action.downgrade(),
                     record,
                     requires: None,
+                    auto_cleanup: false,
                     requirements_hint: None,
                     cleanup_confirm: None,
                 });

@@ -182,6 +182,18 @@ def install_mod(project, root, mod_id, record):
             raise
 
 
+def clean_community_mods(root):
+    state = root / ".arizona-mods"
+    if state.is_symlink():
+        raise ValueError("Каталог состояния модов является символической ссылкой.")
+    for record in sorted(state.glob("mod-community-*")):
+        if record.is_symlink():
+            raise ValueError("Запись мода является символической ссылкой.")
+        if record.is_dir():
+            progress("Автоочистка неофициальных модов")
+            restore_mod(root, record)
+
+
 def change_mod(action, project, root, mod_id):
     if project not in MOD_CDN or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", mod_id):
         raise ValueError("Некорректный идентификатор мода")
@@ -205,6 +217,8 @@ def change_mod(action, project, root, mod_id):
         if record.is_symlink():
             raise ValueError("Запись мода является символической ссылкой")
         if action == "mod-install":
+            if mod_id == ARZMARKET_ID and os.environ.get("AGL_AUTO_CLEANUP") == "1":
+                raise RuntimeError("Отключи «Автоочистку» в настройках запуска AGL Rust.")
             if record.exists():
                 raise RuntimeError("Этот мод уже установлен через лаунчер.")
             install_mod(project, root, mod_id, record)
@@ -212,10 +226,14 @@ def change_mod(action, project, root, mod_id):
             restore_mod(root, record)
 
 
-if __name__ == "__main__" and sys.argv[1] in ("mod-install", "mod-remove"):
+if __name__ == "__main__" and sys.argv[1] in ("mod-install", "mod-remove", "--clean-update"):
+    action, project, directory, option = sys.argv[1:]
     try:
-        action, project, directory, mod_id = sys.argv[1:]
-        change_mod(action, project, Path(directory), mod_id)
+        if action == "--clean-update":
+            install(project, Path(directory), option, clean_community_mods)
+        else:
+            change_mod(action, project, Path(directory), option)
     except (OSError, ValueError, RuntimeError, http.client.HTTPException) as error:
-        print(error, file=sys.stderr)
+        prefix = "ARIZONA_DOWNLOAD_ERROR\t" if action == "--clean-update" else ""
+        print(f"{prefix}{error}", file=sys.stderr, flush=True)
         sys.exit(1)

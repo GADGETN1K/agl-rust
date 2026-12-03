@@ -42,6 +42,7 @@ pub struct Settings {
     pub rodina_root: String,
     pub prefix_override: String,
     pub discord_bridge: bool,
+    pub auto_cleanup: bool,
     pub nickname: String,
     pub server: String,
     pub rodina_server: String,
@@ -296,15 +297,19 @@ impl Settings {
         if install {
             let variant = graphics_variant(flags);
             let mut command = Command::new("python3");
-            command
-                .args([
-                    "-I",
-                    "-c",
+            command.args([
+                "-I",
+                "-c",
+                concat!(
                     include_str!("../vendor/game-download.py"),
-                    project,
-                ])
-                .arg(&directory)
-                .arg(variant);
+                    "\n",
+                    include_str!("../vendor/game-mods.py")
+                ),
+            ]);
+            if self.auto_cleanup {
+                command.arg("--clean-update");
+            }
+            command.arg(project).arg(&directory).arg(variant);
             return spawn_logged(command, "Загрузка игровых файлов");
         }
         let mut command = winello_command()?;

@@ -31,6 +31,7 @@ struct Fields {
     rodina_root: std::cell::RefCell<String>,
     prefix_override: std::cell::RefCell<String>,
     discord_bridge: gtk::CheckButton,
+    auto_cleanup: gtk::CheckButton,
     nickname: gtk::Entry,
     server: Rc<ServerPicker>,
     rodina_server: Rc<ServerPicker>,
@@ -58,6 +59,7 @@ impl Fields {
             rodina_root: self.rodina_root.borrow().clone(),
             prefix_override: self.prefix_override.borrow().clone(),
             discord_bridge: self.discord_bridge.is_active(),
+            auto_cleanup: self.auto_cleanup.is_active(),
             nickname: self.nickname.text().into(),
             server: self.server.active_id().unwrap_or_default(),
             rodina_server: self.rodina_server.active_id().unwrap_or_default(),
@@ -1427,6 +1429,12 @@ fn build_ui(app: &gtk::Application) {
     maintenance_title.add_css_class("heading");
     maintenance_title.set_xalign(0.0);
     maintenance.append(&maintenance_title);
+    let auto_cleanup = gtk::CheckButton::with_label("Автоочистка");
+    auto_cleanup.set_active(settings.auto_cleanup);
+    auto_cleanup.set_tooltip_text(Some(
+        "Перед обновлением удаляет неофициальные моды, установленные через AGL Rust, и восстанавливает заменённые файлы.",
+    ));
+    maintenance.append(&auto_cleanup);
     let prefix_action = gtk::Button::with_label("Переместить префикс и сборки");
     prefix_action.set_halign(gtk::Align::Start);
     maintenance.append(&prefix_action);
@@ -1517,6 +1525,7 @@ fn build_ui(app: &gtk::Application) {
         rodina_root: std::cell::RefCell::new(settings.rodina_root.clone()),
         prefix_override: std::cell::RefCell::new(settings.prefix_override.clone()),
         discord_bridge,
+        auto_cleanup,
         nickname: nickname.clone(),
         server,
         rodina_server,
@@ -1576,7 +1585,12 @@ fn build_ui(app: &gtk::Application) {
     if !startup_status.is_empty() {
         status.set_text(&startup_status);
     }
-    for option in fields.arizona_flags.iter().chain(&fields.rodina_flags) {
+    for option in fields
+        .arizona_flags
+        .iter()
+        .chain(&fields.rodina_flags)
+        .chain(std::iter::once(&fields.auto_cleanup))
+    {
         let fields = Rc::downgrade(&fields);
         let status = status.downgrade();
         option.connect_toggled(move |_| {

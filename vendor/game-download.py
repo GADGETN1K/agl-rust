@@ -154,7 +154,7 @@ def mod_paths(root):
     return paths
 
 
-def install(project, root, variant):
+def install(project, root, variant, clean_community=None):
     root.mkdir(parents=True, exist_ok=True)
     staging = root / ".arizona-parts"
     if root.is_symlink() or staging.is_symlink():
@@ -169,6 +169,8 @@ def install(project, root, variant):
         progress("Получение списка игровых файлов")
         entries, mirrors = load_manifest(CDNS[project], variant if project == "arizona" else None)
         pending = []
+        if clean_community is not None:
+            clean_community(root)
         owned = mod_paths(root)
         progress("Проверка игровых файлов")
         for source, parts, size, digest, kind in entries:
@@ -316,7 +318,7 @@ def update_available(project, root, variant):
     return False
 
 
-if __name__ == "__main__" and sys.argv[1] not in ("mod-install", "mod-remove", "mods"):
+if __name__ == "__main__" and sys.argv[1] not in ("mod-install", "mod-remove", "mods", "--clean-update"):
     try:
         if sys.argv[1] == "--check":
             project, directory, variant = sys.argv[2:]
