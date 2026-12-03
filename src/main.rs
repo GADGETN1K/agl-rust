@@ -12,6 +12,12 @@ use std::io::{BufRead, BufReader};
 use std::rc::Rc;
 use std::time::Duration;
 
+struct ActiveJob {
+    child: std::process::Child,
+    downloading: bool,
+    cancelled: bool,
+}
+
 #[derive(Clone)]
 struct Fields {
     runner: gtk::DropDown,
@@ -1286,19 +1292,21 @@ fn build_ui(app: &gtk::Application) {
     let update_checks = start_update_checks(&fields.read());
     // Refresh on project changes and when an installation finishes in another window.
     let last_game_state = Rc::new(std::cell::Cell::new(None));
+    let active_job = Rc::new(std::cell::RefCell::new(None::<ActiveJob>));
     let refresh_game_state = {
         let fields = Rc::downgrade(&fields);
         let play = play.downgrade();
         let status = status.downgrade();
         let last_game_state = last_game_state.clone();
         let update_checks = update_checks.clone();
+        let active_job = active_job.clone();
         move || {
             let (Some(fields), Some(play), Some(status)) =
                 (fields.upgrade(), play.upgrade(), status.upgrade())
             else {
                 return false;
             };
-            if !play.is_sensitive() {
+            if !play.is_sensitive() || active_job.borrow().is_some() {
                 return true;
             }
             let rodina = fields.rodina.is_active();
@@ -1356,15 +1364,14 @@ fn build_ui(app: &gtk::Application) {
         move |_| open_path(&launch::log_path(), &status)
     });
     let reset_wine = Rc::new(std::cell::Cell::new(false));
-    let active_job = Rc::new(std::cell::RefCell::new(None::<(std::process::Child, bool)>));
     window.connect_close_request({
         let active_job = active_job.clone();
         move |_| {
             let mut active = active_job.borrow_mut();
-            if active.as_ref().is_some_and(|(_, downloading)| *downloading) {
-                if let Some((mut child, _)) = active.take() {
-                    let _ = child.kill();
-                    let _ = child.wait();
+            if active.as_ref().is_some_and(|job| job.downloading) {
+                if let Some(mut job) = active.take() {
+                    let _ = job.child.kill();
+                    let _ = job.child.wait();
                 }
             }
             glib::Propagation::Proceed
@@ -1514,6 +1521,7 @@ fn build_ui(app: &gtk::Application) {
         let request_checks = update_checks.clone();
         let choosing_folder = choosing_folder.clone();
         let request_status = status.clone();
+        let request_job = active_job.clone();
         let start = Rc::new(move |settings: Settings, downloading: bool| {
             let (Some(play), Some(install), Some(settings_controls), Some(save)) = (
                 play.upgrade(),
@@ -1548,7 +1556,11 @@ fn build_ui(app: &gtk::Application) {
                     return;
                 }
             };
-            *active_job.borrow_mut() = Some((child, downloading));
+            *active_job.borrow_mut() = Some(ActiveJob {
+                child,
+                downloading,
+                cancelled: false,
+            });
             let note = saved
                 .err()
                 .map(|error| format!("\nОшибка сохранения: {error}"))
@@ -1562,12 +1574,15 @@ fn build_ui(app: &gtk::Application) {
             progress_bar.set_fraction(0.0);
             progress_bar.set_visible(true);
             play.set_label(if downloading {
-                "Загрузка…"
+                "Отменить"
             } else {
                 "Запуск…"
             });
-            play.set_sensitive(false);
-            install.set_sensitive(false);
+            play.set_sensitive(downloading);
+            if downloading {
+                install.set_label("Отменить загрузку");
+            }
+            install.set_sensitive(downloading);
             settings_controls.set_sensitive(false);
             save.set_sensitive(false);
 
@@ -1580,14 +1595,15 @@ fn build_ui(app: &gtk::Application) {
             let update_checks = update_checks.clone();
             glib::timeout_add_local(Duration::from_millis(300), move || {
                 let mut active = active_job.borrow_mut();
-                let Some((child, _)) = active.as_mut() else {
+                let Some(job) = active.as_mut() else {
                     return glib::ControlFlow::Break;
                 };
-                let outcome = child.try_wait();
+                let outcome = job.child.try_wait();
                 if downloading && matches!(&outcome, Ok(Some(exit)) if exit.success()) {
                     update_checks[index].set(UpdateState::Current);
                 }
                 let message = match outcome {
+                    Ok(None) if job.cancelled => return glib::ControlFlow::Continue,
                     Ok(None) => {
                         let fraction =
                             launch::winello_progress(log_start).and_then(|(stage, fraction)| {
@@ -1602,6 +1618,10 @@ fn build_ui(app: &gtk::Application) {
                         return glib::ControlFlow::Continue;
                     }
                     Ok(Some(exit)) if exit.success() && downloading => "Файлы игры готовы".into(),
+                    Ok(Some(_)) if job.cancelled => {
+                        update_checks[index].set(UpdateState::Available);
+                        "Загрузка отменена. Нажми «Обновить», чтобы продолжить.".into()
+                    }
                     Ok(Some(exit))
                         if exit.code() == Some(9)
                             && game_exit
@@ -1647,13 +1667,28 @@ fn build_ui(app: &gtk::Application) {
                 });
                 last_game_state.set(Some((fields.rodina.is_active(), installed, update)));
                 progress_bar.set_visible(false);
+                install.set_label("Проверить и обновить игру");
                 install.set_sensitive(true);
                 settings_controls.set_sensitive(true);
                 save.set_sensitive(true);
                 glib::ControlFlow::Break
             });
         });
-        button.connect_clicked(move |_| {
+        button.connect_clicked(move |button| {
+            if let Some(job) = request_job.borrow_mut().as_mut() {
+                if job.downloading && !job.cancelled {
+                    match job.child.kill() {
+                        Ok(()) => {
+                            job.cancelled = true;
+                            button.set_sensitive(false);
+                            request_status.set_text("Отмена загрузки…");
+                        }
+                        Err(error) => request_status
+                            .set_text(&format!("Не удалось отменить загрузку: {error}")),
+                    }
+                }
+                return;
+            }
             if choosing_folder.get() {
                 return;
             }
@@ -1665,7 +1700,11 @@ fn build_ui(app: &gtk::Application) {
                 return;
             }
             let downloading = installing || !installed || update == UpdateState::Available;
-            if !installed {
+            let has_partial_download = settings
+                .game_directory(project)
+                .join(".arizona-parts")
+                .is_dir();
+            if !installed && !has_partial_download {
                 let Some(parent) = picker_parent.upgrade() else {
                     return;
                 };
