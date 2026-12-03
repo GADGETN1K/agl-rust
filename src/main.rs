@@ -263,13 +263,13 @@ fn path_row(
     entry
 }
 
-fn mount_folders() -> Vec<std::path::PathBuf> {
+fn mount_folders() -> Vec<(String, std::path::PathBuf)> {
     use std::path::PathBuf;
 
     let mut folders: Vec<_> = gtk::gio::VolumeMonitor::get()
         .mounts()
         .into_iter()
-        .filter_map(|mount| mount.root().path())
+        .filter_map(|mount| Some((mount.name().into(), mount.root().path()?)))
         .collect();
     if let Ok(mountinfo) = std::fs::read_to_string("/proc/self/mountinfo") {
         for line in mountinfo.lines() {
@@ -281,19 +281,28 @@ fn mount_folders() -> Vec<std::path::PathBuf> {
             };
             let source = filesystem.split_whitespace().nth(1).unwrap_or_default();
             let target = PathBuf::from(target.replace("\\040", " ").replace("\\134", "\\"));
-            if target != std::path::Path::new("/")
-                && (source.starts_with("/dev/")
-                    || ["/run/media", "/media", "/mnt"]
-                        .iter()
-                        .any(|base| target.starts_with(base)))
-            {
-                folders.push(target);
+            let removable = ["/run/media", "/media", "/mnt"]
+                .iter()
+                .any(|base| target.starts_with(base));
+            let extra_disk = source.starts_with("/dev/")
+                && target
+                    .parent()
+                    .is_some_and(|parent| parent == std::path::Path::new("/"))
+                && ![
+                    "/home", "/root", "/boot", "/efi", "/var", "/srv", "/opt", "/usr", "/tmp",
+                ]
+                .iter()
+                .any(|system| target == std::path::Path::new(system));
+            if (removable || extra_disk) && !folders.iter().any(|(_, path)| *path == target) {
+                if let Some(name) = target.file_name() {
+                    folders.push((name.to_string_lossy().into_owned(), target));
+                }
             }
         }
     }
-    folders.retain(|path| path.is_absolute() && path.is_dir());
-    folders.sort();
-    folders.dedup();
+    folders.retain(|(_, path)| path.is_absolute() && path.is_dir());
+    folders.sort_by(|(_, a), (_, b)| a.cmp(b));
+    folders.dedup_by(|(_, a), (_, b)| a == b);
     folders
 }
 
@@ -303,46 +312,195 @@ async fn choose_storage_folder(
     project: &str,
     accept: &str,
 ) -> Option<std::path::PathBuf> {
-    let title = if project == "rodina" {
-        "Выбери диск или папку для Родины"
-    } else {
-        "Выбери диск или папку для Arizona"
+    let title = match project {
+        "prefix" => "Выбор диска для переноса",
+        "rodina" => "Установка Родины",
+        _ => "Установка Arizona",
     };
-    let dialog = gtk::FileChooserDialog::new(
-        Some(title),
-        Some(window),
-        gtk::FileChooserAction::SelectFolder,
-        &[
-            ("Отмена", gtk::ResponseType::Cancel),
-            (accept, gtk::ResponseType::Accept),
-        ],
+    let custom = gtk::ResponseType::Other(1);
+    let dialog = gtk::Dialog::builder()
+        .title(title)
+        .transient_for(window)
+        .modal(true)
+        .use_header_bar(0)
+        .default_width(550)
+        .build();
+    dialog.add_css_class("app-shell");
+    dialog.add_css_class("storage-dialog");
+    set_project_theme(
+        &dialog,
+        project == "rodina" || (project == "prefix" && settings.rodina),
     );
-    dialog.set_modal(true);
+
+    dialog.add_button("Отмена", gtk::ResponseType::Cancel);
+    dialog.add_button("Другая папка…", custom);
+    let confirm = dialog.add_button(accept, gtk::ResponseType::Accept);
+    confirm.add_css_class("suggested-action");
     dialog.set_default_response(gtk::ResponseType::Accept);
-    for folder in mount_folders() {
-        let _ = dialog.add_shortcut_folder(&gtk::gio::File::for_path(folder));
-    }
-    let directory = if project == "prefix" {
+    dialog.set_response_sensitive(gtk::ResponseType::Accept, false);
+
+    let content = dialog.content_area();
+    content.add_css_class("storage-content");
+    content.set_spacing(12);
+    let heading = gtk::Label::new(Some("Диски и папки"));
+    heading.set_xalign(0.0);
+    heading.add_css_class("heading");
+    content.append(&heading);
+    let list = gtk::ListBox::new();
+    list.add_css_class("storage-list");
+    list.set_selection_mode(gtk::SelectionMode::Single);
+    list.set_activate_on_single_click(false);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .min_content_height(205)
+        .max_content_height(348)
+        .propagate_natural_height(true)
+        .vexpand(true)
+        .child(&list)
+        .build();
+    content.append(&scroll);
+
+    let mounts = mount_folders();
+    let mut destinations = Vec::new();
+    let directory = if project == "prefix"
+        || !settings.prefix_override.is_empty() && !settings.has_saved_game_root(project)
+    {
         settings.prefix_directory()
     } else {
         settings.game_directory(project)
     };
-    if let Some(folder) = directory
-        .parent()
-        .and_then(|path| path.ancestors().find(|ancestor| ancestor.is_dir()))
-    {
-        let _ = dialog.set_current_folder(Some(&gtk::gio::File::for_path(folder)));
+    if let Some(folder) = directory.parent().filter(|path| path.is_dir()) {
+        if folder != glib::home_dir() && !mounts.iter().any(|(_, path)| path == folder) {
+            destinations.push(("Текущая папка".to_owned(), folder.to_path_buf()));
+        }
     }
-    let result = if dialog.run_future().await == gtk::ResponseType::Accept {
-        dialog
+    destinations.push(("Домашняя папка".to_owned(), glib::home_dir()));
+    destinations.extend(
+        mounts
+            .into_iter()
+            .filter(|(_, path)| *path != glib::home_dir()),
+    );
+
+    for (name, path) in &destinations {
+        let file = gtk::gio::File::for_path(path);
+        let info = file
+            .query_filesystem_info(
+                "filesystem::size,filesystem::free",
+                gtk::gio::Cancellable::NONE,
+            )
+            .ok();
+        let writable = file
+            .query_info(
+                "access::can-write",
+                gtk::gio::FileQueryInfoFlags::NONE,
+                gtk::gio::Cancellable::NONE,
+            )
+            .is_ok_and(|info| info.boolean("access::can-write"));
+        let row = gtk::ListBoxRow::new();
+        row.set_selectable(writable);
+        row.set_activatable(writable);
+        let body = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        body.add_css_class("storage-row");
+        let icon = gtk::Image::from_icon_name("drive-harddisk-symbolic");
+        icon.set_pixel_size(26);
+        body.append(&icon);
+        let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        details.set_hexpand(true);
+        let label = gtk::Label::new(Some(name));
+        label.add_css_class("storage-name");
+        label.set_xalign(0.0);
+        details.append(&label);
+        let path_label = gtk::Label::new(Some(&path.to_string_lossy()));
+        path_label.set_xalign(0.0);
+        path_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        path_label.set_tooltip_text(Some(&path.to_string_lossy()));
+        path_label.add_css_class("secondary-text");
+        details.append(&path_label);
+
+        let space = info
+            .filter(|info| info.has_attribute("filesystem::free"))
+            .map(|info| {
+                let total = info.attribute_uint64("filesystem::size");
+                let free = info.attribute_uint64("filesystem::free");
+                if total > 0 {
+                    let usage = gtk::ProgressBar::new();
+                    usage.set_fraction(total.saturating_sub(free) as f64 / total as f64);
+                    details.append(&usage);
+                    format!(
+                        "Свободно {} из {}",
+                        glib::format_size(free),
+                        glib::format_size(total)
+                    )
+                } else {
+                    format!("Свободно {}", glib::format_size(free))
+                }
+            });
+        let caption = if writable {
+            space.as_deref().unwrap_or("Свободное место неизвестно")
+        } else {
+            "Нет доступа на запись"
+        };
+        let space_label = gtk::Label::new(Some(caption));
+        space_label.set_xalign(0.0);
+        space_label.add_css_class("secondary-text");
+        details.append(&space_label);
+        body.append(&details);
+        row.set_child(Some(&body));
+        list.append(&row);
+        if writable && list.selected_row().is_none() {
+            list.select_row(Some(&row));
+            dialog.set_response_sensitive(gtk::ResponseType::Accept, true);
+        }
+    }
+    list.connect_row_selected({
+        let dialog = dialog.downgrade();
+        move |_, row| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.set_response_sensitive(gtk::ResponseType::Accept, row.is_some());
+            }
+        }
+    });
+    list.connect_row_activated({
+        let dialog = dialog.downgrade();
+        move |_, _| {
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.response(gtk::ResponseType::Accept);
+            }
+        }
+    });
+    let response = dialog.run_future().await;
+    let selected = list
+        .selected_row()
+        .and_then(|row| destinations.get(row.index() as usize))
+        .map(|(_, path)| path.clone());
+    dialog.close();
+    if response == gtk::ResponseType::Accept {
+        return selected;
+    }
+    if response != custom {
+        return None;
+    }
+    let chooser = gtk::FileChooserNative::new(
+        Some("Выбери папку"),
+        Some(window),
+        gtk::FileChooserAction::SelectFolder,
+        Some(accept),
+        Some("Отмена"),
+    );
+    for (_, folder) in &destinations {
+        let _ = chooser.add_shortcut_folder(&gtk::gio::File::for_path(folder));
+    }
+    if let Some(path) = selected {
+        let _ = chooser.set_current_folder(Some(&gtk::gio::File::for_path(path)));
+    }
+    if chooser.run_future().await == gtk::ResponseType::Accept {
+        chooser
             .file()
             .and_then(|file| file.path())
             .filter(|path| path.is_dir())
     } else {
         None
-    };
-    dialog.close();
-    result
+    }
 }
 
 fn open_path(path: &std::path::Path, status: &gtk::Label) {

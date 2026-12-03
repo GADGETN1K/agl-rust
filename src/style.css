@@ -457,3 +457,24 @@
 .app-shell.rodina-theme spinbutton:focus-within {
   outline-color: @rodina_accent;
 }
+
+.storage-content { padding: 18px 22px 10px; }
+.app-shell .storage-list { background: transparent; }
+.app-shell .storage-list row {
+  background: @surface;
+  border: 1px solid @outline;
+  border-radius: 9px;
+  margin-bottom: 6px;
+}
+.app-shell .storage-list row:hover { background: @hover; }
+.app-shell .storage-list row:selected {
+  background: @control;
+  border-color: @accent;
+  color: @text;
+}
+.app-shell.rodina-theme .storage-list row:selected { border-color: @rodina_accent; }
+.storage-row { padding: 9px 12px; }
+.storage-name { font-weight: 700; }
+.storage-row progressbar trough { min-height: 4px; background: @outline; }
+.storage-row progressbar progress { min-height: 4px; background: @accent; }
+.app-shell.rodina-theme .storage-row progressbar progress { background: @rodina_accent; }
