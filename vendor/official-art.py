@@ -1,6 +1,5 @@
 """Read the background layers from the user's installed Arizona launcher."""
 import http.client
-import os
 import json
 import tempfile
 import shutil
@@ -94,36 +93,6 @@ THEME_URLS = (
 )
 
 
-def logo_path(store, project_name):
-    if project_name == "arizona":
-        data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-        return data_home / "icons/hicolor/256x256/apps/io.github.gadgetn1k.ArizonaLinuxLauncher.png"
-    return store / "rodina-logo.png"
-
-
-def install_logo(base, project, icon, shortcut):
-    try:
-        data = fetch(asset_url(base, project.get("logo")), 2 * 1024 * 1024)
-        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-            return
-        if icon.is_file() and icon.read_bytes() == data:
-            return
-        icon.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=icon.parent, delete=False) as file:
-            temp = Path(file.name)
-            try:
-                file.write(data)
-                file.close()
-                temp.chmod(0o644)
-                temp.replace(icon)
-            finally:
-                temp.unlink(missing_ok=True)
-        if shortcut:
-            icon.parents[2].touch()
-    except (OSError, ValueError, http.client.HTTPException):
-        pass
-
-
 def remote_layers(project_name, store):
     diagnostics = []
     for index, base in enumerate(THEME_URLS):
@@ -134,7 +103,6 @@ def remote_layers(project_name, store):
             project = find_project(json.loads(raw), project_name)
             if project is None:
                 raise ValueError(f"В манифесте отсутствует раздел {project_name}.")
-            install_logo(base, project, logo_path(store, project_name), project_name == "arizona")
             layers = []
             for key in ("bg", "character"):
                 stage = key
@@ -187,17 +155,6 @@ if download:
         layers = remote_layers(project_name, store)
         if layers:
             save_layers(store, seasonal.name, layers)
-    elif project_name == "rodina" and not logo_path(store, project_name).is_file():
-        for index, base in enumerate(THEME_URLS):
-            try:
-                raw = (store / f"{project_name}-manifest-{index}.json").read_bytes()
-                if project := find_project(json.loads(raw), project_name):
-                    path = logo_path(store, project_name)
-                    install_logo(base, project, path, False)
-                    if path.is_file():
-                        break
-            except (OSError, ValueError):
-                continue
 saved = store / project_name
 if saved.is_file() and 0 < saved.stat().st_size <= 60 * 1024 * 1024 + 8:
     sys.stdout.buffer.write(saved.read_bytes())

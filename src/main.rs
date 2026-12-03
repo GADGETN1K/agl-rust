@@ -771,29 +771,40 @@ fn refresh_servers(views: &[(&str, &Rc<ServerPicker>, &gtk::Label)]) {
     });
 }
 
+const ARIZONA_ICON: &[u8] =
+    include_bytes!("../packaging/io.github.gadgetn1k.ArizonaLinuxLauncher.png");
+const RODINA_ICON: &[u8] = include_bytes!("../packaging/rodina.png");
+
 fn project_logo_path(is_rodina: bool) -> std::path::PathBuf {
-    if is_rodina {
-        launch::config_path()
-            .with_file_name("official-theme")
-            .join("rodina-logo.png")
-    } else {
-        glib::user_data_dir()
-            .join("icons/hicolor/256x256/apps/io.github.gadgetn1k.ArizonaLinuxLauncher.png")
+    glib::user_data_dir()
+        .join("icons/hicolor/256x256/apps")
+        .join(if is_rodina {
+            "io.github.gadgetn1k.ArizonaLinuxLauncher.rodina.png"
+        } else {
+            "io.github.gadgetn1k.ArizonaLinuxLauncher.png"
+        })
+}
+
+fn install_project_icons() -> Result<(), Box<dyn std::error::Error>> {
+    for (is_rodina, bytes) in [(false, ARIZONA_ICON), (true, RODINA_ICON)] {
+        let path = project_logo_path(is_rodina);
+        if std::fs::read(&path)
+            .as_deref()
+            .is_ok_and(|current| current == bytes)
+        {
+            continue;
+        }
+        if let Some(directory) = path.parent() {
+            std::fs::create_dir_all(directory)?;
+        }
+        glib::file_set_contents(&path, bytes)?;
     }
+    Ok(())
 }
 
 fn project_logo(is_rodina: bool) -> Option<gtk::gdk::Texture> {
-    let path = project_logo_path(is_rodina);
-    if let Ok(pixbuf) = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 128, 128, true) {
-        return Some(gtk::gdk::Texture::for_pixbuf(&pixbuf));
-    }
-    if is_rodina {
-        return None;
-    }
-    gtk::gdk::Texture::from_bytes(&glib::Bytes::from_static(include_bytes!(
-        "../packaging/io.github.gadgetn1k.ArizonaLinuxLauncher.png"
-    )))
-    .ok()
+    let bytes = if is_rodina { RODINA_ICON } else { ARIZONA_ICON };
+    gtk::gdk::Texture::from_bytes(&glib::Bytes::from_static(bytes)).ok()
 }
 
 fn update_plasma_icon(is_rodina: bool) -> Result<(), Box<dyn std::error::Error>> {
@@ -1197,7 +1208,6 @@ fn build_ui(app: &gtk::Application) {
     });
 
     let refresh_themes = {
-        let window = window.downgrade();
         let rodina = rodina.downgrade();
         let artwork = artwork.downgrade();
         let foreground = foreground.downgrade();
@@ -1210,7 +1220,6 @@ fn build_ui(app: &gtk::Application) {
                 std::thread::spawn(move || {
                     let _ = sender.send(official_art_bytes(project, true).is_some());
                 });
-                let window = window.clone();
                 let rodina = rodina.clone();
                 let artwork = artwork.clone();
                 let foreground = foreground.clone();
@@ -1222,9 +1231,6 @@ fn build_ui(app: &gtk::Application) {
                     };
                     match receiver.try_recv() {
                         Ok(true) if rodina.is_active() == (project == "rodina") => {
-                            if let Some(window) = window.upgrade() {
-                                update_window_icon(&window, rodina.is_active());
-                            }
                             if let Some([background, characters]) = official_art(project) {
                                 artwork.set_paintable(Some(&background));
                                 foreground.set_paintable(Some(&characters));
@@ -2031,6 +2037,9 @@ fn build_ui(app: &gtk::Application) {
 }
 
 fn main() -> glib::ExitCode {
+    if let Err(error) = install_project_icons() {
+        eprintln!("Не удалось установить значки AGL Rust: {error}");
+    }
     if let Err(error) = fonts::register(&launch::cache_dir()) {
         eprintln!("Не удалось загрузить Roboto: {error}");
     }
