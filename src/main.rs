@@ -165,7 +165,7 @@ fn show_game_state(play: &gtk::Button, status: &gtk::Label, installed: bool, upd
         ("Обновить", "Сборка не скачана")
     } else {
         match update {
-            UpdateState::Checking => ("Играть", "Проверка обновлений в фоне…"),
+            UpdateState::Checking => ("Проверка…", "Проверка обновлений…"),
             UpdateState::Current => ("Играть", "Готов к запуску"),
             UpdateState::Available => ("Обновить", "Требуется обновление"),
             UpdateState::Unavailable => ("Играть", "Проверка обновлений недоступна"),
@@ -1573,6 +1573,7 @@ fn build_ui(app: &gtk::Application) {
     // Refresh on project changes and when an installation finishes in another window.
     let last_game_state = Rc::new(std::cell::Cell::new(None));
     let active_job = Rc::new(std::cell::RefCell::new(None::<ActiveJob>));
+    let choosing_folder = Rc::new(std::cell::Cell::new(false));
     let refresh_game_state = {
         let fields = Rc::downgrade(&fields);
         let play = play.downgrade();
@@ -1580,19 +1581,21 @@ fn build_ui(app: &gtk::Application) {
         let last_game_state = last_game_state.clone();
         let update_checks = update_checks.clone();
         let active_job = active_job.clone();
+        let choosing_folder = choosing_folder.clone();
         move || {
             let (Some(fields), Some(play), Some(status)) =
                 (fields.upgrade(), play.upgrade(), status.upgrade())
             else {
                 return false;
             };
-            if !play.is_sensitive() || active_job.borrow().is_some() {
+            if choosing_folder.get() || active_job.borrow().is_some() {
                 return true;
             }
             let rodina = fields.rodina.is_active();
             let project = if rodina { "rodina" } else { "arizona" };
             let installed = launch::installed_game(project).is_some();
             let update = update_checks[usize::from(rodina)].get();
+            play.set_sensitive(!installed || update != UpdateState::Checking);
             let state = Some((rodina, installed, update));
             if last_game_state.replace(state) != state {
                 show_game_state(&play, &status, installed, update);
@@ -1679,7 +1682,6 @@ fn build_ui(app: &gtk::Application) {
             glib::Propagation::Proceed
         }
     });
-    let choosing_folder = Rc::new(std::cell::Cell::new(false));
     let refresh_game_path = {
         let fields = Rc::downgrade(&fields);
         let game_path = game_path.downgrade();
@@ -2042,7 +2044,6 @@ fn build_ui(app: &gtk::Application) {
                 };
                 active.take();
                 status.set_text(&format!("{message}{note}"));
-                play.set_sensitive(true);
                 let current = if fields.rodina.is_active() {
                     "rodina"
                 } else {
@@ -2050,7 +2051,10 @@ fn build_ui(app: &gtk::Application) {
                 };
                 let installed = launch::installed_game(current).is_some();
                 let update = update_checks[usize::from(fields.rodina.is_active())].get();
-                play.set_label(if !installed || update == UpdateState::Available {
+                play.set_sensitive(!installed || update != UpdateState::Checking);
+                play.set_label(if installed && update == UpdateState::Checking {
+                    "Проверка…"
+                } else if !installed || update == UpdateState::Available {
                     "Обновить"
                 } else if reset_wine.get() {
                     "Перезапустить Wine"
@@ -2101,6 +2105,9 @@ fn build_ui(app: &gtk::Application) {
                     .flatten()
                     .any(std::path::Path::is_dir);
             let update = request_checks[usize::from(settings.rodina)].get();
+            if !installing && installed && update == UpdateState::Checking {
+                return;
+            }
             let downloading = installing || !installed || update == UpdateState::Available;
             let has_partial_download = game_directory.join(".arizona-parts").is_dir();
             if reselect_disk
