@@ -4,6 +4,14 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      refresh_release:
+        description: Replace the assets and notes of an existing release
+        type: boolean
+        default: false
+
+concurrency:
+  group: linux-release-${{ github.ref }}
 
 permissions:
   contents: read
@@ -92,6 +100,7 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          REFRESH_RELEASE: ${{ inputs.refresh_release }}
         shell: bash
         run: |
           awk -v version="${GITHUB_REF_NAME#v}" '
@@ -100,5 +109,10 @@ jobs:
           ' CHANGELOG.md > /tmp/agl-release-notes.md
           (cd dist && sha256sum -- *.deb *.rpm *.tar.gz *.pkg.tar.zst > SHA256SUMS)
           grep -q '[^[:space:]]' /tmp/agl-release-notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
-            --title "AGL Rust $GITHUB_REF_NAME" --notes-file /tmp/agl-release-notes.md
+          if [[ "$REFRESH_RELEASE" == true ]] && gh release view "$GITHUB_REF_NAME" >/dev/null; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file /tmp/agl-release-notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+              --title "AGL Rust $GITHUB_REF_NAME" --notes-file /tmp/agl-release-notes.md
+          fi
