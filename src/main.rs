@@ -771,15 +771,19 @@ fn refresh_servers(views: &[(&str, &Rc<ServerPicker>, &gtk::Label)]) {
     });
 }
 
-fn project_logo(is_rodina: bool) -> Option<gtk::gdk::Texture> {
-    let path = if is_rodina {
+fn project_logo_path(is_rodina: bool) -> std::path::PathBuf {
+    if is_rodina {
         launch::config_path()
             .with_file_name("official-theme")
             .join("rodina-logo.png")
     } else {
         glib::user_data_dir()
             .join("icons/hicolor/256x256/apps/io.github.gadgetn1k.ArizonaLinuxLauncher.png")
-    };
+    }
+}
+
+fn project_logo(is_rodina: bool) -> Option<gtk::gdk::Texture> {
+    let path = project_logo_path(is_rodina);
     if let Ok(pixbuf) = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 128, 128, true) {
         return Some(gtk::gdk::Texture::for_pixbuf(&pixbuf));
     }
@@ -792,6 +796,53 @@ fn project_logo(is_rodina: bool) -> Option<gtk::gdk::Texture> {
     .ok()
 }
 
+fn update_plasma_icon(is_rodina: bool) -> Result<(), Box<dyn std::error::Error>> {
+    if !std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|desktop| {
+        desktop
+            .split(':')
+            .any(|name| name.eq_ignore_ascii_case("KDE"))
+    }) {
+        return Ok(());
+    }
+
+    const DESKTOP_ID: &str = "io.github.gadgetn1k.ArizonaLinuxLauncher.desktop";
+    const GROUP: &str = "Desktop Entry";
+    const DEFAULT_ICON: &str = "io.github.gadgetn1k.ArizonaLinuxLauncher";
+    let icon_path = project_logo_path(is_rodina);
+    let icon = if is_rodina {
+        let Some(path) = icon_path.to_str().filter(|_| icon_path.is_file()) else {
+            return Ok(());
+        };
+        path
+    } else {
+        DEFAULT_ICON
+    };
+
+    let applications = glib::user_data_dir().join("applications");
+    let target = applications.join(DESKTOP_ID);
+    let source = if target.is_file() {
+        target.clone()
+    } else if let Some(path) =
+        gtk::gio::DesktopAppInfo::new(DESKTOP_ID).and_then(|entry| entry.filename())
+    {
+        path
+    } else {
+        return Ok(());
+    };
+    let entry = glib::KeyFile::new();
+    entry.load_from_file(
+        source,
+        glib::KeyFileFlags::KEEP_COMMENTS | glib::KeyFileFlags::KEEP_TRANSLATIONS,
+    )?;
+    if entry.string(GROUP, "Icon").is_ok_and(|value| value == icon) {
+        return Ok(());
+    }
+    entry.set_string(GROUP, "Icon", icon);
+    std::fs::create_dir_all(&applications)?;
+    glib::file_set_contents(&target, entry.to_data().as_bytes())?;
+    Ok(())
+}
+
 fn update_window_icon(window: &gtk::ApplicationWindow, is_rodina: bool) {
     if let Some(toplevel) = window
         .surface()
@@ -799,6 +850,9 @@ fn update_window_icon(window: &gtk::ApplicationWindow, is_rodina: bool) {
     {
         let logo = project_logo(is_rodina);
         toplevel.set_icon_list(logo.as_slice());
+    }
+    if let Err(error) = update_plasma_icon(is_rodina) {
+        eprintln!("Не удалось обновить значок AGL Rust в Plasma: {error}");
     }
 }
 
