@@ -1056,11 +1056,6 @@ fn build_ui(app: &gtk::Application) {
     let links = [
         ("Сайт", "https://arizona-rp.com/", "https://rodina-rp.com/"),
         (
-            "Магазин",
-            "https://arizona-rp.com/shop",
-            "https://rodina-rp.com/shop",
-        ),
-        (
             "Форум",
             "https://forum.arizona-rp.com/",
             "https://forum.rodina-rp.com/",
