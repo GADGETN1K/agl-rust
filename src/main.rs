@@ -1521,10 +1521,6 @@ fn build_ui(app: &gtk::Application) {
     settings_status.set_xalign(0.0);
     settings_status.set_wrap(true);
     settings_status.set_hexpand(true);
-    status
-        .bind_property("label", &settings_status, "label")
-        .sync_create()
-        .build();
 
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let log = gtk::Button::with_label("Открыть журнал");
@@ -1610,12 +1606,20 @@ fn build_ui(app: &gtk::Application) {
     }
     let apply_settings = {
         let fields = Rc::downgrade(&fields);
-        let status = status.downgrade();
+        let status = settings_status.downgrade();
         move || {
             if let Some(fields) = fields.upgrade() {
-                if let Err(error) = fields.read().save() {
-                    if let Some(status) = status.upgrade() {
-                        status.set_text(&format!("Ошибка сохранения параметров: {error}"));
+                let result = fields.read().save();
+                if let Some(status) = status.upgrade() {
+                    match result {
+                        Err(error) => {
+                            status.set_text(&format!("Ошибка сохранения параметров: {error}"))
+                        }
+                        Ok(()) if status.label().starts_with("Ошибка сохранения параметров:") =>
+                        {
+                            status.set_text("");
+                        }
+                        Ok(()) => {}
                     }
                 }
             }
@@ -1658,7 +1662,7 @@ fn build_ui(app: &gtk::Application) {
     });
 
     log.connect_clicked({
-        let status = status.clone();
+        let status = settings_status.clone();
         move |_| open_path(&launch::log_path(), &status)
     });
     let reset_wine = Rc::new(std::cell::Cell::new(false));
@@ -1703,7 +1707,7 @@ fn build_ui(app: &gtk::Application) {
     });
     open_game.connect_clicked({
         let fields = fields.clone();
-        let status = status.clone();
+        let status = settings_status.clone();
         move |_| {
             let settings = fields.read();
             let project = if settings.rodina { "rodina" } else { "arizona" };
@@ -1712,7 +1716,7 @@ fn build_ui(app: &gtk::Application) {
     });
     components.connect_clicked({
         let fields = fields.clone();
-        let status = status.clone();
+        let status = settings_status.clone();
         let play = play.downgrade();
         let install = install.downgrade();
         let choosing_folder = choosing_folder.clone();
@@ -1771,7 +1775,7 @@ fn build_ui(app: &gtk::Application) {
     prefix_action.connect_clicked({
         let preferences = preferences.downgrade();
         let fields = fields.clone();
-        let status = status.clone();
+        let status = settings_status.clone();
         let play = play.downgrade();
         let install = install.downgrade();
         let choosing_folder = choosing_folder.clone();
