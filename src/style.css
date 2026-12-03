@@ -151,13 +151,30 @@
 }
 
 .settings-content { padding: 24px; }
-.settings-card { padding: 16px; }
 .settings-content .settings-card {
-  background: transparent;
-  border: 0;
-  padding: 0 0 12px;
+  background: @surface;
+  border: 1px solid @outline;
+  border-radius: 12px;
+  padding: 12px;
 }
-.game-options checkbutton { padding: 3px 0; }
+.settings-content .settings-row,
+.settings-content checkbutton {
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.settings-content .settings-row:hover,
+.settings-content checkbutton:hover { background: @hover; }
+.app-shell .settings-content button,
+.app-shell .settings-content entry,
+.app-shell .settings-content spinbutton {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 6px;
+}
+.app-shell .settings-content button:hover {
+  background: @control;
+  color: @text;
+}
 .menu-items { padding: 4px; }
 .app-shell .menu-items button.flat {
   background: transparent;
@@ -197,15 +214,6 @@
   border-radius: 0;
 }
 .app-shell .settings-actions button:hover { color: @text; }
-.app-shell .settings-actions button.suggested-action {
-  color: @accent;
-  box-shadow: inset 0 -2px @accent;
-}
-.app-shell.rodina-theme .settings-actions button.suggested-action:not(:disabled) {
-  background: transparent;
-  color: @rodina_accent;
-  box-shadow: inset 0 -2px @rodina_accent;
-}
 .mod-grid flowboxchild { padding: 0; }
 .mod-thumbnail { background: @control; }
 
@@ -479,8 +487,3 @@
 .storage-row progressbar trough { min-height: 4px; background: @outline; }
 .storage-row progressbar progress { min-height: 4px; background: @accent; }
 .app-shell.rodina-theme .storage-row progressbar progress { background: @rodina_accent; }
-
-.app-shell.rodina-theme .settings-actions button.suggested-action:hover:not(:disabled) {
-  background: transparent;
-  color: @rodina_hover;
-}

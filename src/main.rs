@@ -1334,7 +1334,7 @@ fn build_ui(app: &gtk::Application) {
     let preferences = gtk::Window::builder()
         .title("Настройки запуска")
         .transient_for(&window)
-        .modal(true)
+        .destroy_with_parent(true)
         .hide_on_close(true)
         .default_width(730)
         .default_height(445)
@@ -1527,12 +1527,9 @@ fn build_ui(app: &gtk::Application) {
         .build();
 
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let save = gtk::Button::with_label("Сохранить настройки");
     let log = gtk::Button::with_label("Открыть журнал");
-    save.add_css_class("suggested-action");
     tools.add_css_class("settings-actions");
     tools.append(&log);
-    tools.append(&save);
     let settings_footer = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     settings_footer.add_css_class("settings-footer");
     settings_footer.append(&settings_status);
@@ -1611,15 +1608,10 @@ fn build_ui(app: &gtk::Application) {
     if !startup_status.is_empty() {
         status.set_text(&startup_status);
     }
-    for option in fields
-        .arizona_flags
-        .iter()
-        .chain(&fields.rodina_flags)
-        .chain([&fields.auto_cleanup])
-    {
+    let apply_settings = {
         let fields = Rc::downgrade(&fields);
         let status = status.downgrade();
-        option.connect_toggled(move |_| {
+        move || {
             if let Some(fields) = fields.upgrade() {
                 if let Err(error) = fields.read().save() {
                     if let Some(status) = status.upgrade() {
@@ -1627,8 +1619,30 @@ fn build_ui(app: &gtk::Application) {
                     }
                 }
             }
-        });
+        }
+    };
+    for option in fields
+        .arizona_flags
+        .iter()
+        .chain(&fields.rodina_flags)
+        .chain([
+            &fields.auto_cleanup,
+            &fields.gamemode,
+            &fields.mangohud,
+            &fields.wayland,
+            &fields.discord_bridge,
+        ])
+    {
+        let apply = apply_settings.clone();
+        option.connect_toggled(move |_| apply());
     }
+    for entry in [&fields.wine, &fields.proton] {
+        let apply = apply_settings.clone();
+        entry.connect_changed(move |_| apply());
+    }
+    let apply = apply_settings.clone();
+    runner.connect_selected_notify(move |_| apply());
+    fields.fps.connect_value_changed(move |_| apply_settings());
     fields.rodina.connect_toggled({
         let refresh = refresh_game_state.clone();
         move |_| {
@@ -1643,14 +1657,6 @@ fn build_ui(app: &gtk::Application) {
         }
     });
 
-    save.connect_clicked({
-        let fields = fields.clone();
-        let status = status.clone();
-        move |_| match fields.read().save() {
-            Ok(()) => status.set_text("Настройки сохранены."),
-            Err(error) => status.set_text(&format!("Ошибка сохранения: {error}")),
-        }
-    });
     log.connect_clicked({
         let status = status.clone();
         move |_| open_path(&launch::log_path(), &status)
@@ -1893,7 +1899,6 @@ fn build_ui(app: &gtk::Application) {
         let play = play.downgrade();
         let install = install.downgrade();
         let settings_controls = controls.downgrade();
-        let save = save.downgrade();
         let progress_bar = progress_bar.clone();
         let last_game_state = last_game_state.clone();
         let active_job = active_job.clone();
@@ -1910,11 +1915,10 @@ fn build_ui(app: &gtk::Application) {
         let request_status = status.clone();
         let request_job = active_job.clone();
         let start = Rc::new(move |settings: Settings, downloading: bool| {
-            let (Some(play), Some(install), Some(settings_controls), Some(save)) = (
+            let (Some(play), Some(install), Some(settings_controls)) = (
                 play.upgrade(),
                 install.upgrade(),
                 settings_controls.upgrade(),
-                save.upgrade(),
             ) else {
                 return;
             };
@@ -1971,7 +1975,6 @@ fn build_ui(app: &gtk::Application) {
             }
             install.set_sensitive(downloading);
             settings_controls.set_sensitive(false);
-            save.set_sensitive(false);
 
             let status = status.clone();
             let progress_bar = progress_bar.clone();
@@ -2055,7 +2058,6 @@ fn build_ui(app: &gtk::Application) {
                 install.set_label("Починить игру");
                 install.set_sensitive(true);
                 settings_controls.set_sensitive(true);
-                save.set_sensitive(true);
                 glib::ControlFlow::Break
             });
         });

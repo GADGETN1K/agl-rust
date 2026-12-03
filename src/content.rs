@@ -444,10 +444,21 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
     } else {
         "Модификации · Arizona"
     };
+    for window in gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+    {
+        if window.title().as_deref() == Some(title)
+            && window.transient_for().as_ref() == Some(parent.upcast_ref())
+        {
+            window.present();
+            return;
+        }
+    }
     let dialog = gtk::Window::builder()
         .title(title)
         .transient_for(parent)
-        .modal(true)
+        .destroy_with_parent(true)
         .default_width(880)
         .default_height(600)
         .build();
