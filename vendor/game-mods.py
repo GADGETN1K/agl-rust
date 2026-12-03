@@ -212,7 +212,7 @@ def change_mod(action, project, root, mod_id):
         raise ValueError("Некорректный идентификатор мода")
     if mod_id == ARZMARKET_ID and project != "arizona":
         raise ValueError("ArzMarket доступен только для Arizona PC.")
-    if not root.is_dir() or root.is_symlink() or (root / ".arizona-updating").exists():
+    if not root.is_dir() or root.is_symlink():
         raise ValueError("Сборка ещё не готова")
     locks = root / ".arizona-parts"
     state = root / ".arizona-mods"
@@ -222,10 +222,23 @@ def change_mod(action, project, root, mod_id):
         folder.mkdir(exist_ok=True)
     fd = os.open(locks / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "rb") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RuntimeError("Дождись завершения текущего обновления.") from None
+        deadline = time.monotonic() + 30
+        waiting = False
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        "Файлы игры заняты обновлением, переносом или операцией с другим модом."
+                    ) from None
+                if not waiting:
+                    print("MOD_STATUS\tЖду освобождения файлов игры…", flush=True)
+                    waiting = True
+                time.sleep(0.25)
+        if (root / ".arizona-updating").exists():
+            raise RuntimeError("Обновление игры не завершено. Продолжи его из главного окна.")
         record = state / ("mod-" + mod_id)
         if record.is_symlink():
             raise ValueError("Запись мода является символической ссылкой")
@@ -234,8 +247,10 @@ def change_mod(action, project, root, mod_id):
                 raise RuntimeError("Отключи «Автоочистку» в разделе «Параметры Arizona».")
             if record.exists():
                 raise RuntimeError("Этот мод уже установлен через лаунчер.")
+            print("MOD_STATUS\tПолучаю список файлов мода…", flush=True)
             install_mod(project, root, mod_id, record)
         elif record.is_dir():
+            print("MOD_STATUS\tВосстанавливаю файлы игры…", flush=True)
             restore_mod(root, record)
 
 
