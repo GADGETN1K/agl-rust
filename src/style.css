@@ -175,6 +175,43 @@
   background: @control;
   color: @text;
 }
+.app-shell .settings-content dropdown > button:checked,
+.app-shell .settings-content dropdown > button:active,
+.app-shell .settings-content combobox button:checked {
+  background: @control;
+  color: @text;
+}
+.app-shell .settings-content dropdown > button row,
+.app-shell .settings-content dropdown > button row:selected,
+.app-shell .settings-content dropdown > button label,
+.app-shell .settings-content dropdown > button label:selected {
+  background: transparent;
+  color: @text;
+}
+.app-shell .settings-content dropdown popover listview {
+  background: transparent;
+}
+.app-shell .settings-content dropdown popover row {
+  background: transparent;
+  border-radius: 6px;
+  color: @text;
+  padding: 6px 8px;
+}
+.app-shell .settings-content dropdown popover row:hover,
+.app-shell .settings-content dropdown popover row:focus-visible {
+  background: @hover;
+}
+.app-shell .settings-content dropdown popover row:selected {
+  background: @control;
+  color: @accent;
+}
+.app-shell.rodina-theme .settings-content dropdown popover row:selected {
+  color: @rodina_accent;
+}
+.app-shell .settings-content selection {
+  background-color: @hover;
+  color: @text;
+}
 .menu-items { padding: 4px; }
 .app-shell .menu-items button.flat {
   background: transparent;
