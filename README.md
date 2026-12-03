@@ -47,7 +47,7 @@ AGL Rust — независимый неофициальный проект. П�
 
 Перед использованием ознакомься с условиями своего проекта. В опубликованных соглашениях указано, что доступ к игре осуществляется через ARIZONA GAMES (п. 1.8), а распространение материалов правообладателя ограничено (п. 5.4). Для официально предусмотренного способа запуска используй лаунчер Arizona Games. [Соглашение Arizona RP](https://staging.arizona-rp.com/document/terms) · [Соглашение Родины](https://staging.rodina-rp.com/terms) · [Правила Arizona RP](https://chatwoot.arizona-rp.com/hc/arizona-rp/ru/categories/Rules).
 
-По вопросам об использовании материалов в AGL Rust можно обратиться к автору через [GitHub Issues](https://github.com/GADGETN1K/agl-rust/issues).
+По вопросам об использовании материалов в AGL Rust можно связаться с автором по почте или в Telegram. [playgadgetnik@inbox.ru](mailto:playgadgetnik@inbox.ru) · [playgadgetnik@gmail.com](mailto:playgadgetnik@gmail.com) · [@GADGETNiK](https://t.me/GADGETNiK).
 
 ## Сборка из исходников
 
