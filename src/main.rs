@@ -1061,7 +1061,7 @@ fn build_ui(app: &gtk::Application) {
     let storage_action = gtk::Button::with_label("Выбрать диск");
     storage_action.set_halign(gtk::Align::Start);
     maintenance.append(&storage_action);
-    let prefix_action = gtk::Button::with_label("Переместить Wine-префикс");
+    let prefix_action = gtk::Button::with_label("Переместить префикс и сборки");
     prefix_action.set_halign(gtk::Align::Start);
     maintenance.append(&prefix_action);
     maintenance.append(&install);
@@ -1331,6 +1331,24 @@ fn build_ui(app: &gtk::Application) {
                         .as_ref()
                         .filter(|_| prefix)
                         .map(|old| (old.clone(), target.clone()));
+                    let extra_games: Vec<_> = prefix_paths
+                        .as_ref()
+                        .into_iter()
+                        .flat_map(|(old, _)| {
+                            let old = old.canonicalize().unwrap_or_else(|_| old.clone());
+                            ["arizona", "rodina"]
+                                .into_iter()
+                                .filter_map(|project| settings.installed_game(project))
+                                .filter(move |game| {
+                                    !game
+                                        .canonicalize()
+                                        .unwrap_or_else(|_| game.clone())
+                                        .starts_with(&old)
+                                })
+                        })
+                        .collect();
+                    let move_arizona = extra_games.iter().any(|game| game.ends_with("arizona"));
+                    let move_rodina = extra_games.iter().any(|game| game.ends_with("rodina"));
                     let save_location = move || {
                         let mut current = fields.read();
                         current.rodina = is_rodina;
@@ -1338,6 +1356,13 @@ fn build_ui(app: &gtk::Application) {
                             current
                                 .relocate_prefix(old, new)
                                 .map_err(|error| error.to_string())?;
+                            let game_root = new.join("agl-games").to_string_lossy().into_owned();
+                            if move_arizona {
+                                current.arizona_root.clone_from(&game_root);
+                            }
+                            if move_rodina {
+                                current.rodina_root = game_root;
+                            }
                             current.save().map_err(|error| error.to_string())?;
                             fields.set_storage(false, current.arizona_root);
                             fields.set_storage(true, current.rodina_root);
@@ -1368,14 +1393,14 @@ fn build_ui(app: &gtk::Application) {
                         }
                         return;
                     };
-                    let receiver = storage::relocate(source, target, prefix);
+                    let receiver = storage::relocate(source, target, prefix, extra_games);
                     for control in [&play, &install, &button] {
                         if let Some(control) = control.upgrade() {
                             control.set_sensitive(false);
                         }
                     }
                     status.set_text(if prefix {
-                        "Копирование Wine-префикса…"
+                        "Копирование префикса и сборок…"
                     } else {
                         "Копирование сборки на выбранный диск…"
                     });
@@ -1399,7 +1424,7 @@ fn build_ui(app: &gtk::Application) {
                                 Some(error) => {
                                     format!("Новый путь не сохранён. Обе копии на месте. {error}")
                                 }
-                                None if prefix => "Wine-префикс перенесён.".into(),
+                                None if prefix => "Префикс и сборки перенесены.".into(),
                                 None => "Сборка перенесена.".into(),
                             },
                             Ok(storage::MoveEvent::Finished(Err(error))) => error,

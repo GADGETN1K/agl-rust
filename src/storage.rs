@@ -8,7 +8,12 @@ pub enum MoveEvent {
     Finished(Result<(), String>),
 }
 
-pub fn relocate(source: PathBuf, target: PathBuf, prefix: bool) -> Receiver<MoveEvent> {
+pub fn relocate(
+    source: PathBuf,
+    target: PathBuf,
+    prefix: bool,
+    extra_games: Vec<PathBuf>,
+) -> Receiver<MoveEvent> {
     let (events, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let result = (|| {
@@ -17,6 +22,7 @@ pub fn relocate(source: PathBuf, target: PathBuf, prefix: bool) -> Receiver<Move
                 .arg(source)
                 .arg(target)
                 .arg(if prefix { "prefix" } else { "game" })
+                .args(extra_games)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())

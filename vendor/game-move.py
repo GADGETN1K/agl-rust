@@ -54,56 +54,83 @@ def check_mounts(source):
             raise ValueError("В исходной папке есть точка монтирования. Сначала отключи её.")
 
 
-def move(source, target, prefix=False):
-    if source.is_symlink() or target.is_symlink() or not source.is_dir():
-        raise ValueError("Исходная папка недоступна.")
-    source = source.resolve(strict=True)
+def inspect(source, prefix, stack):
+    check_mounts(source)
+    if prefix:
+        lock_prefix(source, stack)
+    else:
+        lock_game(source / ".arizona-parts", stack, create=True)
+    links = []
+    total = 0
+    for directory, subfolders, filenames in os.walk(source):
+        directory = Path(directory)
+        if (directory / ".arizona-updating").exists():
+            raise ValueError("Сначала заверши обновление сборки.")
+        if prefix and ".arizona-parts" in subfolders:
+            lock_game(directory / ".arizona-parts", stack)
+        for name in (*subfolders, *filenames):
+            path = directory / name
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                link = Path(os.readlink(path))
+                absolute = Path(os.path.normpath(path.parent / link))
+                links.append((path.relative_to(source), absolute, link.is_absolute()))
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_size
+    return total, links
+
+
+def copy(source, destination, links, staging, copies):
+    def ignore(directory, names):
+        return {"lock"} if Path(directory).name == ".arizona-parts" and "lock" in names else set()
+
+    shutil.copytree(source, destination, symlinks=True, ignore=ignore)
+    for location, target, absolute in links:
+        for original, relative, _ in copies:
+            if target.is_relative_to(original):
+                if absolute or original != source:
+                    link = destination / location
+                    link.unlink()
+                    link.symlink_to(os.path.relpath(staging / relative / target.relative_to(original), link.parent))
+                break
+
+
+def move(source, target, prefix=False, extra_games=()):
     target = target.parent.resolve(strict=True) / target.name
-    if source == target or source in target.parents or target in source.parents:
-        raise ValueError("Выбери другую папку или диск.")
     if target.exists() or target.is_symlink():
         raise ValueError(f"В выбранной папке уже есть {target.name}.")
-    check_mounts(source)
-    if (source / ".arizona-updating").exists():
-        raise ValueError("Сначала заверши обновление сборки.")
+
+    inputs = [(source, Path("."), prefix)]
+    for game in extra_games:
+        if game.name not in ("arizona", "rodina"):
+            raise ValueError("Неизвестная папка сборки.")
+        inputs.append((game, Path("agl-games") / game.name, False))
 
     with ExitStack() as stack:
-        if prefix:
-            lock_prefix(source, stack)
-        else:
-            lock_game(source / ".arizona-parts", stack, create=True)
-        internal_links = []
+        copies = []
         total = 0
-        for directory, subfolders, filenames in os.walk(source):
-            if prefix and ".arizona-updating" in filenames:
-                raise ValueError("Сначала заверши обновление сборки.")
-            if prefix and ".arizona-parts" in subfolders:
-                lock_game(Path(directory) / ".arizona-parts", stack)
-            for name in (*subfolders, *filenames):
-                path = Path(directory) / name
-                info = path.lstat()
-                if stat.S_ISLNK(info.st_mode):
-                    link = Path(os.readlink(path))
-                    if link.is_absolute() and link.is_relative_to(source):
-                        if not prefix:
-                            raise ValueError(f"В сборке есть абсолютная ссылка на старую папку: {path.name}")
-                        internal_links.append((path.relative_to(source), link.relative_to(source)))
-                if stat.S_ISREG(info.st_mode):
-                    total += info.st_size
+        for original, relative, is_prefix in inputs:
+            if original.is_symlink() or not original.is_dir():
+                raise ValueError(f"Исходная папка недоступна: {original}")
+            original = original.resolve(strict=True)
+            if any(original.is_relative_to(path) or path.is_relative_to(original)
+                   for path in [target, *(item[0] for item in copies)]):
+                raise ValueError("Папки переноса пересекаются. Выбери другую папку или диск.")
+            size, links = inspect(original, is_prefix, stack)
+            copies.append((original, relative, links))
+            total += size
         if shutil.disk_usage(target.parent).free < total:
             raise ValueError("На выбранном диске недостаточно места.")
 
         with tempfile.TemporaryDirectory(prefix=".agl-move-", dir=target.parent) as work:
-            copied = Path(work) / "game"
-
-            def ignore(directory, names):
-                return {"lock"} if Path(directory).name == ".arizona-parts" and "lock" in names else set()
-
-            shutil.copytree(source, copied, symlinks=True, ignore=ignore)
-            for location, destination in internal_links:
-                link = copied / location
-                link.unlink()
-                link.symlink_to(os.path.relpath(copied / destination, link.parent))
+            copied = Path(work) / "data"
+            for original, relative, links in copies:
+                destination = copied / relative
+                if relative != Path("."):
+                    if destination.parent.is_symlink():
+                        raise ValueError("Папка для сборок в префиксе является символической ссылкой.")
+                    destination.parent.mkdir(exist_ok=True)
+                copy(original, destination, links, copied, copies)
             if target.exists() or target.is_symlink():
                 raise ValueError("Папка назначения уже существует.")
             copied.rename(target)
@@ -111,15 +138,17 @@ def move(source, target, prefix=False):
             if sys.stdin.readline().strip() != "commit":
                 return
             try:
-                check_mounts(source)
-                shutil.rmtree(source)
+                for original, _, _ in copies:
+                    check_mounts(original)
+                for original, _, _ in copies:
+                    shutil.rmtree(original)
             except (OSError, ValueError) as error:
-                raise RuntimeError(f"Новый путь сохранён. Старую копию не удалось полностью удалить: {error}") from error
+                raise RuntimeError(f"Новые пути сохранены. Старые копии не удалось полностью удалить: {error}") from error
 
 
 def main():
     try:
-        move(Path(sys.argv[1]), Path(sys.argv[2]), len(sys.argv) > 3 and sys.argv[3] == "prefix")
+        move(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3] == "prefix", map(Path, sys.argv[4:]))
     except (OSError, ValueError, RuntimeError) as error:
         print(error, file=sys.stderr, flush=True)
         sys.exit(1)
