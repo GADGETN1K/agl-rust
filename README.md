@@ -36,13 +36,26 @@ tar -xzf agl-rust-0.1.1-linux-x86_64.tar.gz
 
 ## Скриншоты
 
-Снимки сделаны в ходе разработки. Внешний вид отдельных элементов может отличаться в текущей версии.
+### Arizona RP
 
-![Главный экран Arizona с зимним оформлением, новостями и кнопкой запуска](docs/media/arizona.webp)
+![Вкладка Arizona RP с зимней темой и выбранным сервером Phoenix](docs/media/arizona.webp)
 
-| Выбор сервера | Настройки запуска |
+### Родина
+
+![Вкладка Родины с собственным оформлением, общим онлайном и новостями](docs/media/rodina.webp)
+
+<details>
+<summary>Выбор диска и настройки запуска</summary>
+
+| Выбор диска | Среда запуска |
 | --- | --- |
-| ![Поиск серверов, онлайн и статус](docs/media/servers.webp) | ![Выбор Wine или Proton в настройках запуска](docs/media/settings.webp) |
+| ![Диалог установки со списком дисков и свободным местом](docs/media/storage.webp) | ![Выбор Wine или Proton и перенос префикса](docs/media/settings.webp) |
+
+| Совместимость | Параметры игры |
+| --- | --- |
+| ![Настройки Wayland, GameMode, MangoHud, Discord и лимита FPS](docs/media/compatibility.webp) | ![Настройки текстур, авторизации и производительности Arizona](docs/media/game-options.webp) |
+
+</details>
 
 ## Использование
 
