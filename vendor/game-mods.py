@@ -98,6 +98,15 @@ def check_mod_dependencies(root, entries):
 def stage_arzmarket(root, staging):
     if not loader_installed(root, "moonloader"):
         raise RuntimeError("Для ArzMarket нужен MoonLoader. Установи его во вкладке «Каталог».")
+    # The archive bundles a loader for fresh Windows installs. Use the one
+    # already required by ArzMarket and keep its existing Lua runtime.
+    loader_files = {("moonloader.asi",), ("scripts", "moonloader.asi")}
+    for directory, prefix in ((root, ()), *((path, ("scripts",)) for path in root.iterdir()
+                                            if path.name.casefold() == "scripts" and path.is_dir())):
+        if any(path.name.casefold() == "lua51.dll" and path.is_file() and path.stat().st_size > 0
+               for path in directory.iterdir()):
+            loader_files.add((*prefix, "lua51.dll"))
+
     archive = staging / "arzmarket.zip"
     with request(ARZMARKET_ARCHIVE) as response, archive.open("wb") as file:
         while chunk := response.read(BLOCK):
@@ -122,6 +131,8 @@ def stage_arzmarket(root, staging):
                 if mode not in (0, stat.S_IFREG) or key in seen:
                     raise ValueError("Архив ArzMarket содержит ссылку или повторяющийся путь.")
                 seen.add(key)
+                if key in loader_files:
+                    continue
                 target = staging / str(len(entries))
                 with package.open(item) as source, target.open("wb") as file:
                     shutil.copyfileobj(source, file, BLOCK)
