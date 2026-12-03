@@ -136,6 +136,40 @@ def stage_arzmarket(root, staging):
         archive.unlink(missing_ok=True)
 
 
+def download_mod_files(project, mod_id, entries, staging):
+    total = len(entries)
+
+    def transfer(index, source, size, digest):
+        path = "/".join(quote(part, safe="") for part in source)
+        temporary = staging / str(index)
+        last_error = None
+        for base in MOD_CDN[project]:
+            try:
+                download(f"{base}/{mod_id}/{path}", temporary, size, digest, lambda _: None)
+                return
+            except (OSError, http.client.HTTPException) as error:
+                last_error = error
+        raise RuntimeError(f"Не удалось скачать файл мода {path}: {last_error}") from last_error
+
+    print(f"MOD_STATUS\tСкачиваю файлы мода · 0/{total}", flush=True)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        jobs = [
+            pool.submit(transfer, index, source, size, digest)
+            for index, (source, _, size, digest, _) in enumerate(entries)
+        ]
+        last_report = time.monotonic()
+        try:
+            for completed, job in enumerate(as_completed(jobs), start=1):
+                job.result()
+                now = time.monotonic()
+                if completed == total or now - last_report >= 0.25:
+                    print(f"MOD_STATUS\tСкачиваю файлы мода · {completed}/{total}", flush=True)
+                    last_report = now
+        finally:
+            for job in jobs:
+                job.cancel()
+
+
 def install_mod(project, root, mod_id, record):
     from tempfile import TemporaryDirectory
 
@@ -150,40 +184,20 @@ def install_mod(project, root, mod_id, record):
         backup.mkdir()
         rows = []
         targets = []
-        for index, (source, parts, size, digest, _) in enumerate(entries):
+        for index, (_, parts, _, digest, _) in enumerate(entries):
             if parts in owned:
                 raise RuntimeError(f"Файл уже используется другим модом: {'/'.join(parts)}")
             target = destination(root, parts)
             if target.exists() and not target.is_file():
                 raise RuntimeError(f"Мод пытается заменить каталог: {target.name}")
-            if not unofficial:
-                path = "/".join(quote(part, safe="") for part in source)
-                temporary = staging / str(index)
-                progress = f"Скачиваю файлы мода · {index + 1}/{len(entries)}"
-                print(f"MOD_STATUS\t{progress}", flush=True)
-                last_percent = -10
-
-                def report(received):
-                    nonlocal last_percent
-                    percent = received * 100 // max(size, 1)
-                    if percent - last_percent >= 10 or percent == 100:
-                        last_percent = percent
-                        print(f"MOD_STATUS\t{progress} · {percent}%", flush=True)
-
-                for base in MOD_CDN[project]:
-                    try:
-                        download(f"{base}/{mod_id}/{path}", temporary, size, digest, report)
-                        break
-                    except (OSError, http.client.HTTPException):
-                        continue
-                else:
-                    raise RuntimeError(f"Не удалось скачать файл мода: {path}")
             original = None
             if target.is_file():
                 shutil.copy2(target, backup / str(index))
                 original = checksum(backup / str(index))
             rows.append({"parts": parts, "original": original, "installed": digest})
             targets.append(target)
+        if not unofficial:
+            download_mod_files(project, mod_id, entries, staging)
         print("MOD_STATUS\tПрименяю файлы мода…", flush=True)
         (staging / "files.json").write_text(json.dumps(rows), encoding="utf-8")
         staging.replace(record)
