@@ -100,7 +100,16 @@ def stage_arzmarket(root, staging):
         raise RuntimeError("Для ArzMarket нужен MoonLoader. Установи его во вкладке «Каталог».")
     # The archive bundles a loader for fresh Windows installs. Use the one
     # already required by ArzMarket and keep its existing Lua runtime.
-    loader_files = {("moonloader.asi",), ("scripts", "moonloader.asi")}
+    loader_binaries = {("moonloader.asi",), ("scripts", "moonloader.asi")}
+    loader_files = loader_binaries.copy()
+    for manifest in (root / ".arizona-mods").glob("mod-*/files.json"):
+        rows = json.loads(manifest.read_text(encoding="utf-8"))
+        installed = {
+            tuple(component(part).casefold() for part in row["parts"])
+            for row in rows
+        }
+        if installed & loader_binaries:
+            loader_files.update(installed)
     for directory, prefix in ((root, ()), *((path, ("scripts",)) for path in root.iterdir()
                                             if path.name.casefold() == "scripts" and path.is_dir())):
         if any(path.name.casefold() == "lua51.dll" and path.is_file() and path.stat().st_size > 0
@@ -138,7 +147,7 @@ def stage_arzmarket(root, staging):
                     shutil.copyfileobj(source, file, BLOCK)
                 entries.append((parts, parts, item.file_size, checksum(target), "file"))
             if not any(len(path) > 1 and path[0] == "moonloader" and path[-1].endswith(".lua")
-                       for path in seen):
+                       for path in seen - loader_files):
                 raise ValueError("В архиве отсутствует скрипт ArzMarket для MoonLoader.")
             return entries
     except (zipfile.BadZipFile, NotImplementedError) as error:
