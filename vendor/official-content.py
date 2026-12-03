@@ -149,5 +149,11 @@ elif kind == "mods":
                 available += bool(result)
     print(f"covers-ready\t{attempted}\t{available}", flush=True)
 
+elif kind == "arzmarket-cover" and project == "arizona":
+    for filename in ("maxresdefault.jpg", "hqdefault.jpg"):
+        if cover := preview(f"https://i.ytimg.com/vi/ogxDm42Iffg/{filename}", "mods"):
+            print(cover)
+            break
+
 else:
     sys.exit(1)

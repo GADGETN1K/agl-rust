@@ -247,11 +247,14 @@ fn installed_loaders(directory: &std::path::Path) -> u8 {
     loaders
 }
 
+#[derive(Clone)]
 struct ModCard {
     picture: glib::WeakRef<gtk::Picture>,
     button: glib::WeakRef<gtk::Button>,
     record: std::path::PathBuf,
     requires: Option<u8>,
+    requirements_hint: Option<glib::WeakRef<gtk::Label>>,
+    cleanup_confirm: Option<glib::WeakRef<gtk::CheckButton>>,
 }
 
 impl ModCard {
@@ -272,14 +275,34 @@ impl ModCard {
             1 => Some("Требуется ModLoader"),
             2 => Some("Требуется MoonLoader"),
             3 => Some("Нужны ModLoader и MoonLoader"),
+            _ if !self.record.is_dir()
+                && self
+                    .cleanup_confirm
+                    .as_ref()
+                    .and_then(glib::WeakRef::upgrade)
+                    .is_some_and(|check| !check.is_active()) =>
+            {
+                Some("Сначала отключи автоочистку в официальном лаунчере.")
+            }
             _ => None,
         };
-        button.set_tooltip_text(reason);
-        button.set_label(reason.unwrap_or(if self.record.is_dir() {
+        let action = if self.record.is_dir() {
             "Удалить"
         } else {
             "Установить"
-        }));
+        };
+        if let Some(hint) = self
+            .requirements_hint
+            .as_ref()
+            .and_then(glib::WeakRef::upgrade)
+        {
+            hint.set_text(reason.unwrap_or_default());
+            hint.set_visible(reason.is_some());
+            button.set_label(action);
+        } else {
+            button.set_label(reason.unwrap_or(action));
+        }
+        button.set_tooltip_text(reason);
         button.set_sensitive(reason.is_none());
     }
 }
@@ -288,39 +311,78 @@ fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
     const ID: &str = "community-arzmarket";
     let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
     page.set_margin_top(12);
-    let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let card = gtk::Box::new(gtk::Orientation::Horizontal, 16);
     card.add_css_class("settings-card");
+    let preview = gtk::Overlay::new();
+    preview.add_css_class("mod-thumbnail");
+    preview.set_overflow(gtk::Overflow::Hidden);
+    preview.set_valign(gtk::Align::Start);
+    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    frame.set_size_request(240, 135);
+    let placeholder = gtk::Image::from_icon_name("image-x-generic-symbolic");
+    placeholder.set_pixel_size(28);
+    placeholder.set_vexpand(true);
+    placeholder.set_valign(gtk::Align::Center);
+    frame.append(&placeholder);
+    preview.set_child(Some(&frame));
+    let picture = gtk::Picture::new();
+    picture.set_content_fit(gtk::ContentFit::Cover);
+    preview.add_overlay(&picture);
+    card.append(&preview);
+    request("arzmarket-cover", "arizona", {
+        let picture = picture.downgrade();
+        move |path| {
+            if let (Some(picture), Some(path)) = (picture.upgrade(), path) {
+                if let Ok(texture) = gtk::gdk::Texture::from_filename(path.trim()) {
+                    picture.set_paintable(Some(&texture));
+                }
+            }
+        }
+    });
+
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    body.set_hexpand(true);
     let title = gtk::Label::new(Some("ArzMarket"));
     title.add_css_class("heading");
     title.set_xalign(0.0);
-    card.append(&title);
+    body.append(&title);
     let description = gtk::Label::new(Some(
         "Скрипт FREYM1337 для рынка Arizona PC. После установки введи /crr в чате игры.",
     ));
     description.add_css_class("secondary-text");
     description.set_xalign(0.0);
     description.set_wrap(true);
-    card.append(&description);
-    let cleanup = gtk::Label::new(Some(
-        "Если пользуешься официальным лаунчером Arizona, отключи в нём «Автоочистку» перед установкой.",
-    ));
-    cleanup.add_css_class("secondary-text");
-    cleanup.set_xalign(0.0);
-    cleanup.set_wrap(true);
-    card.append(&cleanup);
+    body.append(&description);
+    let shared_install = directory
+        .parent()
+        .filter(|path| path.ends_with("bin"))
+        .and_then(std::path::Path::parent)
+        .is_some_and(|path| {
+            path.join("Arizona Games Launcher.exe").is_file()
+                || path.ends_with("Arizona Games Launcher")
+        });
+    let cleanup = gtk::CheckButton::with_label(if shared_install {
+        "В официальном лаунчере автоочистка отключена"
+    } else {
+        "Автоочистка в AGL Rust отключена"
+    });
+    cleanup.set_active(!shared_install);
+    cleanup.set_sensitive(shared_install);
+    body.append(&cleanup);
+    let hint = gtk::Label::new(None);
+    hint.add_css_class("secondary-text");
+    hint.set_wrap(true);
+    hint.set_xalign(0.0);
+    body.append(&hint);
     let status = gtk::Label::new(None);
     status.add_css_class("secondary-text");
     status.set_wrap(true);
     status.set_xalign(0.0);
+
     let install = mod_button("arizona", directory, ID, &status);
     install.set_halign(gtk::Align::Start);
-    card.append(&install);
-    let link = gtk::LinkButton::with_label(
-        "https://arzmarket.featurebase.app/en/help/articles/5468043-ustanovka-skripta",
-        "Инструкция автора",
-    );
-    link.set_halign(gtk::Align::Start);
-    card.append(&link);
+    body.append(&install);
+    card.append(&body);
     page.append(&card);
     page.append(&status);
     let state = ModCard {
@@ -328,7 +390,14 @@ fn arzmarket_page(directory: &std::path::Path) -> (gtk::Box, ModCard) {
         button: install.downgrade(),
         record: directory.join(".arizona-mods").join(format!("mod-{ID}")),
         requires: Some(2),
+        requirements_hint: Some(hint.downgrade()),
+        cleanup_confirm: Some(cleanup.downgrade()),
     };
+    if shared_install {
+        let state = state.clone();
+        let directory = directory.to_owned();
+        cleanup.connect_toggled(move |_| state.refresh_action(installed_loaders(&directory)));
+    }
     (page, state)
 }
 
@@ -569,6 +638,8 @@ pub fn show_mods(parent: &gtk::ApplicationWindow, project: &'static str) {
                     button: action.downgrade(),
                     record,
                     requires: None,
+                    requirements_hint: None,
+                    cleanup_confirm: None,
                 });
                 card.append(&action);
                 list.insert(&card, -1);
